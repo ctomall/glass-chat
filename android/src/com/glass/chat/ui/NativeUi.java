@@ -462,6 +462,16 @@ public final class NativeUi {
                     JSONObject body = new JSONObject();
                     body.put("chat", jid);
                     body.put("text", text);
+                    java.util.regex.Matcher mentionMatcher = java.util.regex.Pattern
+                            .compile("@(\\d{6,20})")
+                            .matcher(text);
+                    org.json.JSONArray mentions = new org.json.JSONArray();
+                    while (mentionMatcher.find()) {
+                        mentions.put(mentionMatcher.group(1));
+                    }
+                    if (mentions.length() > 0) {
+                        body.put("mentions", mentions);
+                    }
                     if (quoted != null) {
                         body.put("quotedId", quoted.id);
                         body.put("quotedText", quoted.text);

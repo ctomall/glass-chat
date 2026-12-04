@@ -280,14 +280,45 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
             return json_reply(stream, 400, json!({ "error": "to and text required" }));
         }
         let jid: Jid = to.parse().expect("jid");
+        let text_owned = content.to_string();
+        let mentions: Vec<String> = parsed
+            .get("mentions")
+            .and_then(|v| v.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.as_str())
+                    .map(|value| {
+                        if value.contains('@') {
+                            value.to_string()
+                        } else {
+                            format!("{value}@s.whatsapp.net")
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        log::info!(
+            "send to {to}: {} chars, {} mention(s)",
+            text_owned.chars().count(),
+            mentions.len()
+        );
         let client = client_slot().lock().unwrap().clone();
         let Some(client) = client else {
             return json_reply(stream, 400, json!({ "error": "not connected" }));
         };
-        let text_owned = content.to_string();
         if let Some(handle) = RUNTIME.get() {
             handle.spawn(async move {
-                let _ = client.send_text(jid, text_owned).await;
+                if mentions.is_empty() {
+                    let _ = client.send_text(jid, text_owned).await;
+                } else {
+                    // Real mention: the recipient is notified and the name is
+                    // highlighted on their client.
+                    let mut context = wa::ContextInfo::default();
+                    context.mentioned_jid = mentions;
+                    let message = wa::Message::text_with_context(text_owned, context);
+                    let _ = client.send_message(jid, message).await;
+                }
             });
         }
         return json_reply(stream, 200, json!({ "ok": true }));

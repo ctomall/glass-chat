@@ -4,6 +4,6 @@
     "size":  8770828,
     "sha256":  "35c210fdd7e933f5e4eabb8be2c16ef2ff3651dac0c2a53e9a3b8e6b4d860ea4",
     "apkUrl":  "https://github.com/ctomall/glass-chat/releases/download/v0.34.0/GlassChat.apk",
-    "notes":  "batches 1-4 complete: native UI, media, groups, sqlite+keystore",
-    "publishedAt":  "2026-12-04T14:38:16.7706187+08:00"
+    "notes":  "batches 1-4 complete",
+    "publishedAt":  "2026-12-04T14:38:40.5931945+08:00"
 }

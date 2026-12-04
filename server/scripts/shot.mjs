@@ -1,7 +1,7 @@
 // Render one or more states of the web client through CDP.
 // usage: node scripts/shot.mjs <url> <out.png> [w] [h] [scale] [waitMs] [js] [afterJsMs]
 import { spawn } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import WebSocket from 'ws'
 
 const [
@@ -11,9 +11,12 @@ const [
   height = '844',
   scale = '2',
   wait = '4000',
-  preJs = '',
+  preJsArg = '',
   afterJs = '0',
 ] = process.argv.slice(2)
+
+// Passing JS with quotes through PowerShell mangles them; allow "@path" instead.
+const preJs = preJsArg.startsWith('@') ? readFileSync(preJsArg.slice(1), 'utf8') : preJsArg
 
 if (!url || !out) {
   console.error('usage: node scripts/shot.mjs <url> <out.png> [w] [h] [scale] [wait] [js] [afterMs]')
@@ -21,7 +24,8 @@ if (!url || !out) {
 }
 
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
-const PORT = 9333
+const PORT = 9300 + Math.floor(Math.random() * 600)
+const PROFILE = 'F:/ai-ctomall/.qa/profiles/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const child = spawn(
@@ -31,7 +35,10 @@ const child = spawn(
     '--disable-gpu',
     '--hide-scrollbars',
     `--remote-debugging-port=${PORT}`,
-    '--user-data-dir=F:/ai-ctomall/.qa/edge-profile',
+    '--user-data-dir=' + PROFILE,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disk-cache-size=1',
     'about:blank',
   ],
   { stdio: 'ignore' },

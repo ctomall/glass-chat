@@ -813,6 +813,52 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) poll()
 })
 
+/* ------------------------------------------------------------ new chat */
+
+function renderNewList(query) {
+  const needle = (query || '').trim().toLowerCase()
+  const rows = state.chats
+    .filter((chat) => {
+      if (!needle) return true
+      return `${label(chat)} ${chat.jid}`.toLowerCase().includes(needle)
+    })
+    .slice(0, 40)
+    .map((chat) => {
+      const name = label(chat)
+      return `<div class="member-row new-row" data-jid="${esc(chat.jid)}" role="button">
+        <span class="avatar small-avatar" style="${avatarStyle(chat.jid)}">${esc(initials(name))}</span>
+        <span class="member-name">${esc(name)}</span>
+        <span class="muted small">${esc(chat.jid.split('@')[0])}</span>
+      </div>`
+    })
+  $('new-list').innerHTML = rows.join('') || '<p class="muted small">没有匹配的会话</p>'
+}
+
+function openNewChat() {
+  $('new-sheet').hidden = false
+  $('new-search').value = ''
+  renderNewList('')
+  setTimeout(() => $('new-search').focus(), 120)
+}
+
+$('new-close').addEventListener('click', () => {
+  $('new-sheet').hidden = true
+})
+$('new-backdrop').addEventListener('click', () => {
+  $('new-sheet').hidden = true
+})
+$('new-search').addEventListener('input', () => renderNewList($('new-search').value))
+$('new-list').addEventListener('click', async (event) => {
+  const row = event.target.closest('.new-row')
+  if (!row) return
+  $('new-sheet').hidden = true
+  await openThread(row.dataset.jid)
+})
+$('new-by-number').addEventListener('click', () => {
+  $('new-sheet').hidden = true
+  newChatByNumber()
+})
+
 /* ---------------------------------------------------------------- groups */
 
 async function openGroupInfo(jid) {
@@ -1168,6 +1214,10 @@ $('empty-refresh').addEventListener('click', async () => {
 $('empty-diag').addEventListener('click', openSettings)
 
 $('new-chat-btn').addEventListener('click', () => {
+  openNewChat()
+})
+
+function newChatByNumber() {
   const raw = prompt('输入手机号（含国家码，例如 8613800138000）')
   if (!raw) return
   const number = raw.replace(/[^\d]/g, '')
@@ -1176,7 +1226,7 @@ $('new-chat-btn').addEventListener('click', () => {
     return
   }
   openThread(`${number}@s.whatsapp.net`)
-})
+}
 
 $('settings-close').addEventListener('click', () => {
   $('settings-sheet').hidden = true

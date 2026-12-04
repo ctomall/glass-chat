@@ -170,6 +170,19 @@
 
     <div id="toast" class="toast" hidden></div>
 
+    <div id="new-sheet" class="sheet" hidden>
+      <div class="sheet-backdrop" id="new-backdrop"></div>
+      <div class="sheet-card glass">
+        <div class="sheet-head">
+          <span class="ai-title">新建会话</span>
+          <button id="new-close" class="icon-btn small-btn" type="button" aria-label="关闭">×</button>
+        </div>
+        <input id="new-search" class="search" placeholder="搜索联系人或输入号码" autocomplete="off" />
+        <div id="new-list" class="group-members"></div>
+        <button id="new-by-number" class="link-btn" type="button">直接用号码新建</button>
+      </div>
+    </div>
+
     <div id="group-sheet" class="sheet" hidden>
       <div class="sheet-backdrop" id="group-backdrop"></div>
       <div class="sheet-card glass">

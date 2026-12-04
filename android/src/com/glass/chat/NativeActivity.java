@@ -31,6 +31,14 @@ public class NativeActivity extends android.app.Activity {
         ui.start();
     }
 
+    @Override
+    public void onBackPressed() {
+        if (ui != null && ui.handleBack()) {
+            return;
+        }
+        super.onBackPressed();
+    }
+
     private void requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)

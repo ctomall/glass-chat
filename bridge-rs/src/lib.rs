@@ -307,7 +307,7 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                         "net": snapshot.net,
                         "me": Value::Null,
                     },
-                    "chats": snapshot.messages.len(),
+                    "chats": snapshot.chats.len(),
                     "messages": snapshot.messages.len(),
                 }),
             )
@@ -504,6 +504,50 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                     });
                 }
                 return json_reply(stream, 200, json!({ "ok": true }));
+            }
+        }
+        "/api/demo/seed" => {
+            if method == "POST" {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let mut guard = shared.lock().unwrap();
+                guard.chats = vec![
+                    ChatEntry { jid: "8613912345678@s.whatsapp.net".into(), name: Some("阿哲".into()), ts: now - 300 },
+                    ChatEntry { jid: "8613800138000@s.whatsapp.net".into(), name: Some("妈妈".into()), ts: now - 7200 },
+                    ChatEntry { jid: "120363000000000001@g.us".into(), name: Some("设计组".into()), ts: now - 86400 },
+                ];
+                let samples = [
+                    ("demo-1", "8613912345678@s.whatsapp.net", false, "周五的票买好了", now - 900),
+                    ("demo-2", "8613912345678@s.whatsapp.net", true, "几点场？", now - 860),
+                    ("demo-3", "8613912345678@s.whatsapp.net", false, "19:40，万达 6 号厅", now - 820),
+                    ("demo-4", "8613912345678@s.whatsapp.net", true, "行，我提前半小时到", now - 780),
+                    ("demo-5", "8613800138000@s.whatsapp.net", false, "别买太多，冰箱放不下", now - 7000),
+                    ("demo-6", "120363000000000001@g.us", false, "收到，我把稿子再顺一遍", now - 86000),
+                ];
+                guard.messages = samples
+                    .iter()
+                    .map(|(id, chat, from_me, text, ts)| Msg {
+                        id: (*id).to_string(),
+                        chat: (*chat).to_string(),
+                        from: (*chat).to_string(),
+                        from_me: *from_me,
+                        text: (*text).to_string(),
+                        ts: *ts,
+                        name: None,
+                        status: if *from_me { "read".to_string() } else { String::new() },
+                        reactions: Vec::new(),
+                        media: None,
+                    })
+                    .collect();
+                let (messages, chats) = (guard.messages.clone(), guard.chats.clone());
+                let store = guard.store.clone();
+                drop(guard);
+                if let Some(store) = store {
+                    store.save(&messages, &chats);
+                }
+                return json_reply(stream, 200, json!({ "ok": true, "chats": chats.len(), "messages": messages.len() }));
             }
         }
         "/api/group" => {

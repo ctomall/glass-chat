@@ -106,14 +106,13 @@ public final class NativeUi {
 
     private void refreshSession() {
         new Thread(() -> {
-            JSONObject session = null;
+            JSONObject payload = null;
             try {
-                JSONObject result = BridgeApi.get("/api/session");
-                session = result.optJSONObject("session");
+                payload = BridgeApi.get("/api/session");
             } catch (Exception ignored) {
                 // bridge still starting
             }
-            final JSONObject snapshot = session;
+            final JSONObject snapshot = payload;
             handler.post(() -> {
                 applySession(snapshot);
                 handler.postDelayed(this::refreshSession, 2500);
@@ -121,13 +120,17 @@ public final class NativeUi {
         }).start();
     }
 
-    private void applySession(JSONObject session) {
+    private void applySession(JSONObject payload) {
+        JSONObject session = payload == null ? null : payload.optJSONObject("session");
         String status = session == null ? "idle" : session.optString("status", "idle");
         boolean linked = session != null && session.optBoolean("linked");
         long storeBytes = session == null ? 0 : session.optLong("storeBytes");
 
-        if ("open".equals(status)) {
-            if (!"chats".equals(screen) && !"thread".equals(screen)) {
+        int chatCount = payload == null ? 0 : payload.optInt("chats");
+        if ("open".equals(status) || chatCount > 0) {
+            // Only auto-navigate on first entry; never yank the user out of a
+            // screen they opened themselves.
+            if ("pair".equals(screen) || "boot".equals(screen)) {
                 showChats();
             }
             return;
@@ -138,6 +141,15 @@ public final class NativeUi {
         } else {
             showPairing(status, linked, storeBytes, session == null ? "" : session.optString("net"));
         }
+    }
+
+    /** Returns true when the back press was consumed by an inner screen. */
+    public boolean handleBack() {
+        if ("thread".equals(screen) || "settings".equals(screen)) {
+            showChats();
+            return true;
+        }
+        return false;
     }
 
     /* ------------------------------------------------------------ pairing */

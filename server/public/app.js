@@ -176,6 +176,23 @@ function drawQr() {
       : 'rgba(245,245,250,0.42)'
   }
 
+  const store = $('store-info')
+  if (store) {
+    const bytes = session?.storeBytes || 0
+    if (bytes > 0) {
+      const kb = Math.max(1, Math.round(bytes / 1024))
+      const waiting = status !== 'open' && session?.linked
+      store.textContent = waiting
+        ? `已有登录记录（${kb} KB），正在重连…`
+        : `登录记录 ${kb} KB`
+      store.style.color = waiting ? 'rgba(255,214,140,0.85)' : 'rgba(245,245,250,0.42)'
+      if (waiting) text.textContent = '已有登录记录，正在重连'
+    } else {
+      store.textContent = '尚无登录记录（首次配对）'
+      store.style.color = 'rgba(245,245,250,0.42)'
+    }
+  }
+
   if (session?.pairingCode) {
     const code = $('code')
     code.hidden = false

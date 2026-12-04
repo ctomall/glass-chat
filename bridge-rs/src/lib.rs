@@ -105,6 +105,7 @@ pub(crate) struct BridgeState {
     pub chats: Vec<ChatEntry>,
     pub settings: Settings,
     pub media: std::collections::HashMap<String, (Vec<u8>, String)>,
+    pub data_dir: String,
 }
 
 static STATE: OnceLock<Arc<Mutex<BridgeState>>> = OnceLock::new();
@@ -122,6 +123,7 @@ pub(crate) fn state() -> Arc<Mutex<BridgeState>> {
                 chats: Vec::new(),
 
                 media: std::collections::HashMap::new(),
+                data_dir: String::new(),
                 settings: Settings {
 
                     ghost: false,
@@ -273,6 +275,8 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                         "id": "me",
                         "status": snapshot.status,
                         "hasQr": snapshot.qr.is_some(),
+                        "storeBytes": std::fs::metadata(format!("{}/wa_mobile.db", snapshot.data_dir)).map(|m| m.len()).unwrap_or(0),
+                        "linked": std::fs::metadata(format!("{}/wa_mobile.db", snapshot.data_dir)).map(|m| m.len() > 0).unwrap_or(false),
                         "net": snapshot.net,
                         "me": Value::Null,
                     },
@@ -614,6 +618,7 @@ pub extern "system" fn Java_com_glass_chat_WaNative_nativeStart(
         .unwrap_or_default();
     let port = if port > 0 { port as u16 } else { 8788 };
 
+    state().lock().unwrap().data_dir = dir.clone();
     bridge::run(dir, port);
 
     match env.new_string(format!("started:{port}")) {

@@ -227,6 +227,8 @@ pub fn run(dir: String, port: u16) {
 
         let clock: Arc<dyn Clock> = Arc::new(GlobalClock);
         let db_url = format!("{dir}/wa_mobile.db");
+    let existing_store = std::fs::metadata(&db_url).map(|m| m.len()).unwrap_or(0);
+    log::info!("session store: {existing_store} bytes at {db_url}");
         let db = match SqliteDatabase::open(
             &db_url,
             SqliteDatabaseConfig::default().with_read_pool_size(1),

@@ -111,6 +111,7 @@ pub(crate) struct BridgeState {
     pub settings: Settings,
     pub media: std::collections::HashMap<String, (Vec<u8>, String)>,
     pub store: Option<std::sync::Arc<persist::Store>>,
+    pub demo_group: Option<String>,
     pub data_dir: String,
 }
 
@@ -130,6 +131,7 @@ pub(crate) fn state() -> Arc<Mutex<BridgeState>> {
 
                 media: std::collections::HashMap::new(),
                 store: None,
+                demo_group: None,
                 data_dir: String::new(),
                 settings: Settings {
 
@@ -544,6 +546,19 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                 None => json_reply(stream, 404, json!({ "error": "no qr" })),
             }
         }
+        "/api/demo/group" => {
+            if method == "POST" {
+                let body_start = text.find("\r\n\r\n").map(|i| i + 4).unwrap_or(text.len());
+                let parsed: Value = serde_json::from_str(&text[body_start..]).unwrap_or(json!({}));
+                let jid = parsed
+                    .get("jid")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("120363000000000001@g.us")
+                    .to_string();
+                shared.lock().unwrap().demo_group = Some(jid);
+                return json_reply(stream, 200, json!({ "ok": true }));
+            }
+        }
         "/api/demo/qr" => {
             if method == "POST" {
                 let body_start = text.find("\r\n\r\n").map(|i| i + 4).unwrap_or(text.len());
@@ -607,6 +622,25 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
             let jid_text = query_param(path, "jid").unwrap_or_default();
             let client = client_slot().lock().unwrap().clone();
             let mut body = json!({ "ok": false, "error": "not connected" });
+            let demo_jid = shared.lock().unwrap().demo_group.clone();
+            if client.is_none() && demo_jid.as_deref() == Some(jid_text.as_str()) {
+                return json_reply(
+                    stream,
+                    200,
+                    json!({
+                        "ok": true,
+                        "jid": jid_text,
+                        "subject": "设计组",
+                        "description": "项目稿、排期与评审都在这里",
+                        "participants": [
+                            { "jid": "8613912345678@s.whatsapp.net", "phone": "8613912345678@s.whatsapp.net", "role": "SuperAdmin" },
+                            { "jid": "8613800138000@s.whatsapp.net", "phone": "8613800138000@s.whatsapp.net", "role": "Member" },
+                            { "jid": "8613700001111@s.whatsapp.net", "phone": "8613700001111@s.whatsapp.net", "role": "Member" },
+                            { "jid": "8613600002222@s.whatsapp.net", "phone": "8613600002222@s.whatsapp.net", "role": "Member" }
+                        ]
+                    }),
+                );
+            }
             if let (Some(client), Some(handle), Ok(jid)) =
                 (client, RUNTIME.get(), jid_text.parse::<Jid>())
             {

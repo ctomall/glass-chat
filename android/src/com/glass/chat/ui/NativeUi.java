@@ -93,6 +93,7 @@ public final class NativeUi {
         subtitle.setTextColor(MUTED);
         subtitle.setTextSize(12f);
 
+        titles.setOnClickListener(v -> onHeaderClick());
         titles.addView(title);
         titles.addView(subtitle);
         bar.addView(titles);
@@ -402,11 +403,35 @@ public final class NativeUi {
         composer.addView(input, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(android.text.Editable editable) {
+                String value = editable.toString();
+                if (value.endsWith("@") && jid.endsWith("@g.us")) {
+                    showMentionPicker(jid, input);
+                }
+            }
+        });
+
         TextView attach = iconButton("＋");
         LinearLayout.LayoutParams attachParams = new LinearLayout.LayoutParams(dp(38), dp(38));
         attachParams.leftMargin = dp(8);
         attach.setOnClickListener(v -> pickFile());
         composer.addView(attach, attachParams);
+
+        if (jid.endsWith("@g.us")) {
+            TextView mention = iconButton("@");
+            LinearLayout.LayoutParams mentionParams = new LinearLayout.LayoutParams(dp(38), dp(38));
+            mentionParams.leftMargin = dp(6);
+            mention.setOnClickListener(v -> showMentionPicker(jid, input));
+            composer.addView(mention, mentionParams);
+        }
 
         final TextView mic = iconButton("🎤");
         LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(dp(38), dp(38));
@@ -589,6 +614,104 @@ public final class NativeUi {
         Toast.makeText(host,
                 result != null && result.startsWith("sent") ? "语音已发送" : "发送失败：" + result,
                 Toast.LENGTH_SHORT).show();
+    }
+
+    private java.util.Map<String, java.util.List<String>> mentionCache = new java.util.HashMap<>();
+
+    private void showMentionPicker(String jid, EditText input) {
+        new Thread(() -> {
+            java.util.List<String> numbers = mentionCache.get(jid);
+            if (numbers == null) {
+                numbers = new java.util.ArrayList<>();
+                try {
+                    JSONObject data = BridgeApi.get("/api/group?jid=" + android.net.Uri.encode(jid));
+                    JSONArray members = data.optJSONArray("participants");
+                    if (members != null) {
+                        for (int index = 0; index < members.length(); index += 1) {
+                            JSONObject member = members.optJSONObject(index);
+                            if (member == null) continue;
+                            String phone = member.optString("phone", "");
+                            if (phone.isEmpty() || "null".equals(phone)) {
+                                phone = member.optString("jid", "").split("@")[0];
+                            } else {
+                                phone = phone.split("@")[0];
+                            }
+                            if (!phone.isEmpty()) {
+                                numbers.add(phone);
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // no member list available
+                }
+                mentionCache.put(jid, numbers);
+            }
+            if (numbers.isEmpty()) {
+                return;
+            }
+            final String[] labels = numbers.toArray(new String[0]);
+            handler.post(() -> new android.app.AlertDialog.Builder(host)
+                    .setTitle("提到谁")
+                    .setItems(labels, (dialog, which) -> {
+                        String value = input.getText().toString();
+                        String next = value.substring(0, value.length() - 1) + "@" + labels[which] + " ";
+                        input.setText(next);
+                        input.setSelection(next.length());
+                    })
+                    .show());
+        }).start();
+    }
+
+    private void onHeaderClick() {
+        if ("thread".equals(screen) && activeChat != null && activeChat.endsWith("@g.us")) {
+            openGroupInfo(activeChat);
+        }
+    }
+
+    private void openGroupInfo(String jid) {
+        Toast.makeText(host, "加载群信息…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String message;
+            try {
+                JSONObject data = BridgeApi.get("/api/group?jid=" + android.net.Uri.encode(jid));
+                if (!data.optBoolean("ok")) {
+                    message = "群信息不可用：" + data.optString("error");
+                } else {
+                    StringBuilder builder = new StringBuilder();
+                    String description = data.optString("description", "");
+                    if (!description.isEmpty()) {
+                        builder.append(description).append("\n\n");
+                    }
+                    JSONArray members = data.optJSONArray("participants");
+                    int total = members == null ? 0 : members.length();
+                    builder.append("成员 ").append(total).append(" 人\n");
+                    for (int index = 0; index < Math.min(total, 40); index += 1) {
+                        JSONObject member = members.optJSONObject(index);
+                        if (member == null) continue;
+                        String phone = member.optString("phone", "");
+                        if (phone.isEmpty() || "null".equals(phone)) {
+                            phone = member.optString("jid", "").split("@")[0];
+                        } else {
+                            phone = phone.split("@")[0];
+                        }
+                        String role = member.optString("role", "");
+                        builder.append("\n• ").append(phone);
+                        if (role.toLowerCase().contains("admin")) {
+                            builder.append("（管理员）");
+                        }
+                    }
+                    message = builder.toString();
+                }
+            } catch (Exception error) {
+                message = "群信息加载失败：" + error.getMessage();
+            }
+            final String body = message;
+            handler.post(() -> new android.app.AlertDialog.Builder(host)
+                    .setTitle("群信息")
+                    .setMessage(body)
+                    .setPositiveButton("关闭", null)
+                    .show());
+        }).start();
     }
 
     private void showMessageActions(Message message) {

@@ -105,7 +105,13 @@
         <ul id="chat-list" class="chat-list"></ul>
         <div id="empty-chats" class="empty" hidden>
           <p>还没有会话</p>
-          <p class="muted small">点右上角 ＋ 输入手机号开始一段对话</p>
+          <p class="muted small" id="empty-hint">点右上角 ＋ 输入手机号开始一段对话</p>
+          <div class="empty-actions">
+            <button class="chip" id="empty-new" type="button">新建会话</button>
+            <button class="chip" id="empty-refresh" type="button">刷新列表</button>
+            <button class="chip" id="empty-diag" type="button">打开诊断</button>
+          </div>
+          <p class="muted small" id="empty-status"></p>
         </div>
       </section>
 
@@ -211,7 +217,7 @@
           </div>
           <div class="set-row">
             <div class="set-label">版本<span class="set-hint" id="diag-app">—</span></div>
-            <span class="muted small" id="diag-bridge">—</span>
+            <button class="chip" id="diag-copy" type="button">复制诊断</button>
           </div>
           <div class="set-row">
             <div class="set-label">连接状态<span class="set-hint" id="diag-state">—</span></div>

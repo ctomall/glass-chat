@@ -409,6 +409,14 @@ function renderChats() {
   })
 
   $('empty-chats').hidden = items.length > 0
+  if (items.length === 0) {
+    const session = state.session || {}
+    const bytes = session.storeBytes || 0
+    const parts = [`状态 ${session.status || '未知'}`]
+    parts.push(bytes > 0 ? `登录记录 ${Math.max(1, Math.round(bytes / 1024))} KB` : '尚无登录记录')
+    parts.push(`${state.messages.length} 条消息已加载`)
+    $('empty-status').textContent = parts.join(' · ')
+  }
   list.innerHTML = items
     .map((chat) => {
       const name = label(chat)
@@ -953,6 +961,25 @@ function notifyTyping(chat, hasText) {
   }, 700)
 }
 
+$('diag-copy').addEventListener('click', () => {
+  const shell = window.AndroidShell
+  const session = state.session || {}
+  const text = [
+    `app ${shell && shell.appVersion ? shell.appVersion() : 'web'}`,
+    `bridge ${shell && shell.bridgeVersion ? shell.bridgeVersion() : '-'}`,
+    `status ${session.status || '-'} hasQr=${!!session.hasQr} linked=${!!session.linked}`,
+    `store ${session.storeBytes || 0} bytes`,
+    `chats ${state.chats.length} messages ${state.messages.length}`,
+    `net ${session.net || '-'}`,
+  ].join('\n')
+  if (shell && shell.copyDiagnostics) {
+    shell.copyDiagnostics(text)
+    toast('诊断信息已复制')
+  } else if (navigator.clipboard) {
+    navigator.clipboard.writeText(text).then(() => toast('诊断信息已复制'))
+  }
+})
+
 function openSettings() {
   applySettings()
   refreshDiagnostics()
@@ -964,8 +991,7 @@ function refreshDiagnostics() {
   const app = shell && shell.appVersion ? shell.appVersion() : '网页版'
   const bridge = shell && shell.bridgeVersion ? shell.bridgeVersion() : '—'
   const session = state.session || {}
-  $('diag-app').textContent = app
-  $('diag-bridge').textContent = bridge
+  $('diag-app').textContent = `${app} · ${bridge}`
   $('diag-state').textContent = session.status || '—'
   $('diag-counts').textContent = `${state.chats.length} 会话 / ${state.messages.length} 条`
 }
@@ -979,6 +1005,13 @@ $('update-source-btn').addEventListener('click', () => {
 })
 
 $('settings-btn').addEventListener('click', openSettings)
+
+$('empty-new').addEventListener('click', () => $('new-chat-btn').click())
+$('empty-refresh').addEventListener('click', async () => {
+  await loadChats()
+  toast('已刷新')
+})
+$('empty-diag').addEventListener('click', openSettings)
 
 $('new-chat-btn').addEventListener('click', () => {
   const raw = prompt('输入手机号（含国家码，例如 8613800138000）')

@@ -8,6 +8,9 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -550,6 +553,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String bridgeVersion() {
             return WaNative.version();
+        }
+
+        @JavascriptInterface
+        public void copyDiagnostics(String text) {
+            ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager != null) {
+                manager.setPrimaryClip(ClipData.newPlainText("glass-chat", text));
+            }
         }
 
         @JavascriptInterface

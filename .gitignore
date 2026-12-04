@@ -1,0 +1,13 @@
+node_modules/
+data/
+.qa/
+.env
+*.log
+android/debug.keystore
+android/GlassChat.apk
+android/*.idsig
+android/build/
+android/jniLibs/
+server/public/glass-chat.apk
+server/public/update.json
+bridge-rs/target/

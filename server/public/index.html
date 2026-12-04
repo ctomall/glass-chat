@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1"
+    />
+    <meta name="theme-color" content="#08080e" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Glass Chat</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="backdrop" aria-hidden="true">
+      <span class="blob b1"></span>
+      <span class="blob b2"></span>
+      <span class="blob b3"></span>
+      <span class="grain"></span>
+    </div>
+
+    <main id="app">
+      <!-- 1. pairing -->
+      <section id="screen-pair" class="screen pair" hidden>
+        <header class="hero">
+          <p class="eyebrow">Glass Chat</p>
+          <h1>连接你的 WhatsApp</h1>
+          <p class="muted">
+            手机 WhatsApp → 设置 → 已连接的设备 → 连接设备，扫描下面的码
+          </p>
+        </header>
+
+        <div class="glass card qr-card">
+          <div class="qr-wrap" id="qr-wrap">
+            <img id="qr" alt="WhatsApp 配对二维码" />
+            <div class="qr-placeholder" id="qr-placeholder">
+              <span class="spinner"></span>
+              <span id="qr-placeholder-text">正在生成二维码…</span>
+            </div>
+          </div>
+          <div class="status-row">
+            <span class="dot" id="status-dot"></span>
+            <span id="status-text">等待扫码</span>
+          </div>
+          <div id="net-info" class="muted small" style="margin-top: 6px"></div>
+        </div>
+
+        <details class="glass card alt" id="pair-code-card">
+          <summary>改用 8 位配对码</summary>
+          <div class="pair-code-body">
+            <p class="muted small">
+              手机 WhatsApp → 已连接的设备 → 用手机号码连接，然后输入下面生成的码
+            </p>
+            <input
+              id="phone"
+              inputmode="tel"
+              autocomplete="tel"
+              placeholder="手机号（含国家码，如 8613800138000）"
+            />
+            <button id="pair-btn" class="btn" type="button">生成配对码</button>
+            <div id="code" class="code" hidden></div>
+          </div>
+        </details>
+
+        <details class="glass card alt" id="diag">
+          <summary>诊断日志</summary>
+          <pre id="diag-lines" class="diag-lines">打开后每 3 秒刷新</pre>
+        </details>
+
+        <p class="fineprint">
+          这是非官方客户端，仅用于你自己的账号。请勿用于群发或营销，有封号风险。
+        </p>
+
+        <a class="apk-link" href="/glass-chat.apk" download>下载 Android 安装包（APK）</a>
+        <button class="link-btn" id="server-btn" type="button">服务器地址</button>
+        <button class="link-btn" id="update-btn" type="button">检查更新</button>
+      </section>
+
+      <!-- 2. chat list -->
+      <section id="screen-chats" class="screen" hidden>
+        <header class="topbar glass">
+          <div class="avatar" id="me-avatar">?</div>
+          <div class="grow">
+            <div class="title" id="me-name">已连接</div>
+            <div class="muted small" id="me-number">—</div>
+          </div>
+          <button id="new-chat-btn" class="icon-btn" type="button" aria-label="新会话">＋</button>
+          <button id="settings-btn" class="icon-btn" type="button" aria-label="设置">⚙</button>
+          <button id="device-btn" class="icon-btn" type="button" aria-label="设备">⋯</button>
+        </header>
+
+        <div class="search glass">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="search-icon">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M16.5 16.5 21 21" />
+          </svg>
+          <input id="chat-search" placeholder="搜索会话" />
+        </div>
+
+        <ul id="chat-list" class="chat-list"></ul>
+        <div id="empty-chats" class="empty" hidden>
+          <p>还没有会话</p>
+          <p class="muted small">点右上角 ＋ 输入手机号开始一段对话</p>
+        </div>
+      </section>
+
+      <!-- 3. thread -->
+      <section id="screen-thread" class="screen thread" hidden>
+        <header class="topbar glass">
+          <button id="back-btn" class="icon-btn" type="button" aria-label="返回">‹</button>
+          <div class="avatar" id="chat-avatar">?</div>
+          <div class="grow">
+            <div class="title" id="chat-name">…</div>
+            <div class="muted small" id="chat-sub"></div>
+          </div>
+          <button id="ai-btn" class="icon-btn ai-btn" type="button" aria-label="AI 助手">✦</button>
+        </header>
+
+        <div id="messages" class="messages"></div>
+
+        <form id="composer" class="composer glass">
+          <textarea id="input" rows="1" placeholder="写点什么…"></textarea>
+          <button type="submit" id="send-btn" class="send" aria-label="发送">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 19V5M5 12l7-7 7 7" />
+            </svg>
+          </button>
+        </form>
+      </section>
+
+      <!-- 4. token -->
+      <section id="screen-token" class="screen pair" hidden>
+        <div class="glass card">
+          <h2>需要访问令牌</h2>
+          <p class="muted small">
+            令牌打印在电脑上启动服务后的窗口里，也保存在 <code>server/data/token.txt</code>。
+          </p>
+          <input id="token-input" placeholder="粘贴 token" autocomplete="off" />
+          <button id="token-btn" class="btn" type="button">进入</button>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" hidden></div>
+
+    <div id="ai-sheet" class="sheet" hidden>
+      <div class="sheet-backdrop" id="ai-backdrop"></div>
+      <div class="sheet-card glass">
+        <div class="sheet-head">
+          <span class="ai-title">✦ AI 助手</span>
+          <span class="ai-engine" id="ai-engine">…</span>
+          <button id="ai-close" class="icon-btn small-btn" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="ai-actions">
+          <button class="chip" data-ai="summary" type="button">总结对话</button>
+          <button class="chip" data-ai="replies" type="button">回复建议</button>
+          <button class="chip" data-ai="translate" type="button">翻译最后一条</button>
+        </div>
+        <div id="ai-body" class="ai-body">
+          <p class="muted small">选一个动作，结果会显示在这里。</p>
+        </div>
+      </div>
+    </div>
+
+    <div id="settings-sheet" class="sheet" hidden>
+      <div class="sheet-backdrop" id="settings-backdrop"></div>
+      <div class="sheet-card glass">
+        <div class="sheet-head">
+          <span class="ai-title">设置</span>
+          <button id="settings-close" class="icon-btn small-btn" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="set-list">
+          <div class="set-row">
+            <div class="set-label">幽灵模式<span class="set-hint">不显示在线与最后上线</span></div>
+            <button class="toggle" data-setting="ghost" aria-pressed="false" type="button"></button>
+          </div>
+          <div class="set-row">
+            <div class="set-label">隐藏已读<span class="set-hint">对方看不到已读勾</span></div>
+            <button class="toggle" data-setting="hideTicks" aria-pressed="false" type="button"></button>
+          </div>
+          <div class="set-row">
+            <div class="set-label">隐藏输入状态<span class="set-hint">不显示「正在输入」</span></div>
+            <button class="toggle" data-setting="hideTyping" aria-pressed="false" type="button"></button>
+          </div>
+          <div class="set-row">
+            <div class="set-label">保留已删除消息<span class="set-hint">撤回的消息留在本机</span></div>
+            <button class="toggle" data-setting="keepDeleted" aria-pressed="false" type="button"></button>
+          </div>
+          <div class="set-row">
+            <div class="set-label">纯黑主题<span class="set-hint">AMOLED，更省电</span></div>
+            <button class="toggle" data-setting="amoled" aria-pressed="false" type="button"></button>
+          </div>
+          <div class="set-row">
+            <div class="set-label">更新源<span class="set-hint">GitHub 仓库（owner/repo）或 update.json 地址</span></div>
+            <button class="chip" id="update-source-btn" type="button">设置</button>
+          </div>
+        </div>
+        <p class="set-note muted small">
+          开关存在本机。隐私项要真正生效，需要桥接层接管 WhatsApp 的 presence / 回执，等配对打通后接通。
+        </p>
+      </div>
+    </div>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>

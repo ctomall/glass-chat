@@ -1,0 +1,39 @@
+[package]
+name = "glassbridge"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "glassbridge"
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21"
+# Upstream main: the mobile-companion API (MobileCompanionSession) is not in the
+# 0.8.0 crates.io release yet. Pinned to a commit, not a branch.
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d1e0791fa3722f9d1664cefc4b0d51beef104aa0", default-features = false, features = [
+    "sqlite-storage-bundled",
+    "tokio-transport",
+    "tokio-runtime",
+    "tokio-native",
+    "mobile-core",
+    "mobile-transport-native",
+    "ureq-client",
+] }
+whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d1e0791fa3722f9d1664cefc4b0d51beef104aa0", default-features = false, features = [
+    "bundled-sqlite",
+    "mobile",
+    "instance-clock",
+] }
+rand = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
+serde_json = "1"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+log = "0.4"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

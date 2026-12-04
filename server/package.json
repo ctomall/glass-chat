@@ -1,0 +1,21 @@
+{
+  "name": "wa-glass-server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "WhatsApp multi-device bridge for a personal glass chat client",
+  "main": "src/server.mjs",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "dev": "node --watch src/server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "baileys": "^7.0.0",
+    "https-proxy-agent": "^9.1.0",
+    "qrcode": "^1.5.4",
+    "ws": "^8.23.1"
+  }
+}

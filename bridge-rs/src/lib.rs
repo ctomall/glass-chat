@@ -1,0 +1,399 @@
+use jni::objects::{JClass, JString};
+use jni::sys::{jint, jstring};
+use jni::JNIEnv;
+use qrcode::render::svg;
+use qrcode::QrCode;
+use serde_json::{json, Value};
+use std::collections::VecDeque;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex, OnceLock};
+use whatsapp_rust::prelude::*;
+
+mod bridge;
+
+/// Ring buffer of library log lines, shown in the app's diagnostics panel.
+/// Without this the bridge fails silently and the UI can only guess.
+struct LogSink {
+    lines: Mutex<VecDeque<String>>,
+}
+
+impl log::Log for LogSink {
+    fn enabled(&self, _metadata: &log::Metadata) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record) {
+        let line = format!(
+            "[{}] {}: {}",
+            record.level(),
+            record.target(),
+            record.args()
+        );
+        if let Ok(mut guard) = self.lines.lock() {
+            guard.push_back(line);
+            while guard.len() > 300 {
+                guard.pop_front();
+            }
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+static LOG_SINK: OnceLock<&'static LogSink> = OnceLock::new();
+
+pub(crate) fn log_sink() -> &'static LogSink {
+    LOG_SINK.get_or_init(|| {
+        let sink: &'static LogSink = Box::leak(Box::new(LogSink {
+            lines: Mutex::new(VecDeque::new()),
+        }));
+        let _ = log::set_logger(sink);
+        log::set_max_level(log::LevelFilter::Info);
+        sink
+    })
+}
+
+fn recent_logs(limit: usize) -> Vec<String> {
+    let guard = log_sink().lines.lock().unwrap();
+    guard.iter().rev().take(limit).rev().cloned().collect()
+}
+
+const INDEX_HTML: &str = include_str!("../../server/public/index.html");
+const APP_JS: &str = include_str!("../../server/public/app.js");
+const STYLE_CSS: &str = include_str!("../../server/public/style.css");
+const MANIFEST: &str = include_str!("../../server/public/manifest.webmanifest");
+const ICON_SVG: &str = include_str!("../../server/public/icon.svg");
+
+pub(crate) struct Msg {
+    id: String,
+    chat: String,
+    from: String,
+    from_me: bool,
+    text: String,
+    ts: u64,
+    name: Option<String>,
+}
+
+pub(crate) struct BridgeState {
+    status: String,
+    qr: Option<String>,
+    net: String,
+    messages: Vec<Msg>,
+}
+
+static STATE: OnceLock<Arc<Mutex<BridgeState>>> = OnceLock::new();
+static CLIENT: OnceLock<Arc<Mutex<Option<Arc<Client>>>>> = OnceLock::new();
+pub(crate) static RUNTIME: OnceLock<tokio::runtime::Handle> = OnceLock::new();
+
+pub(crate) fn state() -> Arc<Mutex<BridgeState>> {
+    STATE
+        .get_or_init(|| {
+            Arc::new(Mutex::new(BridgeState {
+                status: "idle".to_string(),
+                qr: None,
+                net: "probing".to_string(),
+                messages: Vec::new(),
+            }))
+        })
+        .clone()
+}
+
+pub(crate) fn client_slot() -> &'static Arc<Mutex<Option<Arc<Client>>>> {
+    CLIENT.get_or_init(|| Arc::new(Mutex::new(None)))
+}
+
+fn http(stream: &mut TcpStream, status: u16, content_type: &str, body: &[u8]) {
+    let reason = match status {
+        200 => "OK",
+        400 => "Bad Request",
+        404 => "Not Found",
+        _ => "Error",
+    };
+    let head = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        status,
+        reason,
+        content_type,
+        body.len()
+    );
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(body);
+}
+
+fn json_reply(stream: &mut TcpStream, status: u16, value: Value) {
+    let body = serde_json::to_vec(&value).unwrap_or_default();
+    http(stream, status, "application/json; charset=utf-8", &body);
+}
+
+fn query_param(path: &str, key: &str) -> Option<String> {
+    let query = path.split_once('?')?.1;
+    for pair in query.split('&') {
+        let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if name == key {
+            return Some(
+                value
+                    .replace("%40", "@")
+                    .replace("%3A", ":")
+                    .replace("%2F", "/"),
+            );
+        }
+    }
+    None
+}
+
+fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
+    let mut buf = vec![0u8; 16 * 1024];
+    let read = stream.read(&mut buf).unwrap_or(0);
+    if read == 0 {
+        return;
+    }
+    let text = String::from_utf8_lossy(&buf[..read]).to_string();
+    let mut lines = text.lines();
+    let first = lines.next().unwrap_or("");
+    let mut parts = first.split_whitespace();
+    let method = parts.next().unwrap_or("GET");
+    let path = parts.next().unwrap_or("/");
+
+    if method == "POST" && path.starts_with("/api/send") {
+        let body_start = text.find("\r\n\r\n").map(|i| i + 4).unwrap_or(text.len());
+        let body = &text[body_start..];
+        let parsed: Value = serde_json::from_str(body).unwrap_or(json!({}));
+        let to = parsed.get("to").and_then(|v| v.as_str()).unwrap_or("");
+        let content = parsed.get("text").and_then(|v| v.as_str()).unwrap_or("");
+        if to.is_empty() || content.is_empty() {
+            return json_reply(stream, 400, json!({ "error": "to and text required" }));
+        }
+        let jid: Jid = to.parse().expect("jid");
+        let client = client_slot().lock().unwrap().clone();
+        let Some(client) = client else {
+            return json_reply(stream, 400, json!({ "error": "not connected" }));
+        };
+        let text_owned = content.to_string();
+        if let Some(handle) = RUNTIME.get() {
+            handle.spawn(async move {
+                let _ = client.send_text(jid, text_owned).await;
+            });
+        }
+        return json_reply(stream, 200, json!({ "ok": true }));
+    }
+
+    match path.split('?').next().unwrap_or("/") {
+        "/api/health" => json_reply(stream, 200, json!({ "ok": true })),
+        "/api/session" => {
+            let snapshot = shared.lock().unwrap();
+            json_reply(
+                stream,
+                200,
+                json!({
+                    "session": {
+                        "id": "me",
+                        "status": snapshot.status,
+                        "hasQr": snapshot.qr.is_some(),
+                        "net": snapshot.net,
+                        "me": Value::Null,
+                    },
+                    "chats": snapshot.messages.len(),
+                    "messages": snapshot.messages.len(),
+                }),
+            )
+        }
+        "/api/qr.svg" => {
+            let qr = shared.lock().unwrap().qr.clone();
+            match qr {
+                Some(code) => match QrCode::new(code.as_bytes()) {
+                    Ok(qr) => {
+                        let image = qr
+                            .render::<svg::Color>()
+                            .min_dimensions(320, 320)
+                            .quiet_zone(true)
+                            .build();
+                        http(
+                            stream,
+                            200,
+                            "image/svg+xml; charset=utf-8",
+                            image.as_bytes(),
+                        );
+                    }
+                    Err(_) => json_reply(stream, 400, json!({ "error": "qr encode failed" })),
+                },
+                None => json_reply(stream, 409, json!({ "error": "no qr" })),
+            }
+        }
+        "/api/logs" => {
+            json_reply(stream, 200, json!({ "lines": recent_logs(80) }))
+        }
+        "/api/chats" => {
+            let snapshot = shared.lock().unwrap();
+            let mut chats: Vec<Value> = Vec::new();
+            let mut seen: Vec<String> = Vec::new();
+            for message in snapshot.messages.iter().rev() {
+                if seen.contains(&message.chat) {
+                    continue;
+                }
+                seen.push(message.chat.clone());
+                chats.push(json!({
+                    "jid": message.chat,
+                    "name": message.name,
+                    "lastAt": message.ts * 1000,
+                    "lastText": message.text,
+                    "count": snapshot.messages.iter().filter(|m| m.chat == message.chat).count(),
+                }));
+            }
+            json_reply(stream, 200, json!({ "chats": chats }))
+        }
+        "/api/messages" => {
+            let chat = query_param(path, "chat").unwrap_or_default();
+            let snapshot = shared.lock().unwrap();
+            let list: Vec<Value> = snapshot
+                .messages
+                .iter()
+                .filter(|m| chat.is_empty() || m.chat == chat)
+                .map(|m| {
+                    json!({
+                        "id": m.id,
+                        "chat": m.chat,
+                        "from": m.from,
+                        "fromMe": m.from_me,
+                        "ts": m.ts * 1000,
+                        "type": "conversation",
+                        "text": m.text,
+                        "media": Value::Null,
+                        "name": m.name,
+                    })
+                })
+                .collect();
+            json_reply(stream, 200, json!({ "chat": chat, "messages": list }))
+        }
+        "/" | "/index.html" => http(stream, 200, "text/html; charset=utf-8", INDEX_HTML.as_bytes()),
+        "/app.js" => http(stream, 200, "text/javascript; charset=utf-8", APP_JS.as_bytes()),
+        "/style.css" => http(stream, 200, "text/css; charset=utf-8", STYLE_CSS.as_bytes()),
+        "/manifest.webmanifest" => http(
+            stream,
+            200,
+            "application/manifest+json; charset=utf-8",
+            MANIFEST.as_bytes(),
+        ),
+        "/icon.svg" => http(stream, 200, "image/svg+xml", ICON_SVG.as_bytes()),
+        _ => json_reply(stream, 404, json!({ "error": "not found" })),
+    }
+}
+
+/// Plain DNS + TCP probe, so the UI can tell a blocked network apart from a
+/// protocol problem. Runs before the protocol handshake.
+pub(crate) async fn probe_network(shared: Arc<Mutex<BridgeState>>) {
+    use std::time::Duration;
+
+    let target = ("web.whatsapp.com", 443u16);
+    let addr = match tokio::time::timeout(Duration::from_secs(6), tokio::net::lookup_host(target)).await {
+        Ok(Ok(mut addrs)) => match addrs.next() {
+            Some(addr) => addr,
+            None => {
+                shared.lock().unwrap().net = "dns: no record".to_string();
+                return;
+            }
+        },
+        Ok(Err(error)) => {
+            shared.lock().unwrap().net = format!("dns: {error}");
+            return;
+        }
+        Err(_) => {
+            shared.lock().unwrap().net = "dns: timeout".to_string();
+            return;
+        }
+    };
+
+    match tokio::time::timeout(Duration::from_secs(8), tokio::net::TcpStream::connect(addr)).await {
+        Ok(Ok(_)) => shared.lock().unwrap().net = format!("tcp ok {addr}"),
+        Ok(Err(error)) => shared.lock().unwrap().net = format!("tcp: {error}"),
+        Err(_) => shared.lock().unwrap().net = "tcp: timeout".to_string(),
+    }
+}
+
+pub(crate) fn serve(port: u16, shared: Arc<Mutex<BridgeState>>) {    let listener = match TcpListener::bind(("127.0.0.1", port)) {
+        Ok(listener) => listener,
+        Err(error) => {
+            shared.lock().unwrap().status = format!("bind failed: {error}");
+            return;
+        }
+    };
+    for stream in listener.incoming() {
+        if let Ok(mut stream) = stream {
+            handle(&mut stream, &shared);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_glass_chat_WaNative_nativeStart(
+    mut env: JNIEnv,
+    _class: JClass,
+    data_dir: JString,
+    port: jint,
+) -> jstring {
+    let dir: String = env
+        .get_string(&data_dir)
+        .map(|value| value.into())
+        .unwrap_or_default();
+    let port = if port > 0 { port as u16 } else { 8788 };
+
+    bridge::run(dir, port);
+
+    match env.new_string(format!("started:{port}")) {
+        Ok(value) => value.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_glass_chat_WaNative_nativeStatus(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let shared = state();
+    let snapshot = shared.lock().unwrap();
+    let body = json!({
+        "status": snapshot.status,
+        "hasQr": snapshot.qr.is_some(),
+        "net": snapshot.net,
+        "messages": snapshot.messages.len(),
+    })
+    .to_string();
+    match env.new_string(body) {
+        Ok(value) => value.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_glass_chat_WaNative_nativeVersion(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let text = format!(
+        "glassbridge {} ({} {})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    match env.new_string(text) {
+        Ok(value) => value.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_glass_chat_WaNative_nativeEcho(
+    mut env: JNIEnv,
+    _class: JClass,
+    input: JString,
+) -> jstring {
+    let received: String = env
+        .get_string(&input)
+        .map(|value| value.into())
+        .unwrap_or_else(|_| String::from("<decode error>"));
+    match env.new_string(format!("echo: {received}")) {
+        Ok(value) => value.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}

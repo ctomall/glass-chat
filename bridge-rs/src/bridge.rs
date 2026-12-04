@@ -1,0 +1,337 @@
+//! Native Android companion session (mobile profile).
+//!
+//! The web-companion profile (`Bot::builder()` + wss://web.whatsapp.com) is what
+//! our first bridge used, and it stalled at the handshake. This module follows
+//! the profile that actually works on Android: a `MobileCompanionSession` that
+//! dials `g.whatsapp.net:443` over TCP and presents Android device props.
+//!
+//! Shape adapted from hanzalaramz/Wupp's rustbridge (MIT), which uses the same
+//! `whatsapp-rust` stack for a linked companion device.
+
+use std::sync::{Arc, Mutex};
+
+use whatsapp_rust::mobile::{
+    MobileAppVersion, MobileCertificateExpiryPolicy, MobileDevice, MobileEnvironment,
+    MobileLoginOptions, MobileLoginProfile, MobileNoisePrologue, MobilePlatform, MobileSessionError,
+    MobileTrust, RegistrationEndpoint, RegistrationIdentity, TcpEndpoint,
+};
+use whatsapp_rust::store::{Backend, SqliteDatabase, SqliteDatabaseConfig, SqliteStore};
+use whatsapp_rust::transport::{RacingTransportFactory, TokioTcpTransportFactory, TransportFactory};
+use whatsapp_rust::wacore::companion_reg::CompanionQrPlatform;
+use whatsapp_rust::wacore::handshake::WA_CERT_PUB_KEY;
+use whatsapp_rust::wacore::libsignal::protocol::KeyPair;
+use whatsapp_rust::wacore::proto_helpers::MessageExt;
+use whatsapp_rust::wacore::store::traits::DeviceStore;
+use whatsapp_rust::wacore::store::{Device as CoreDevice, MobileDeviceKeys};
+use whatsapp_rust::wacore::time::{Clock, GlobalClock};
+use whatsapp_rust::wacore_binary::token::DICT_VERSION;
+use whatsapp_rust::waproto::protobuf::MessageField;
+use whatsapp_rust::waproto::whatsapp as wa;
+use whatsapp_rust::bot::Bot;
+use whatsapp_rust::{
+    ClockedRuntime, MobileCompanionSession, MobileEphemeralKeyProvider, Runtime, TokioRuntime,
+};
+
+use crate::{log_sink, probe_network, state, BridgeState};
+
+const MOBILE_ENVIRONMENT_ID: &str = "glass-chat-android-companion";
+const REGISTRATION_ENDPOINT: &str = "https://v.whatsapp.net/v2";
+const TCP_HOST: &str = "g.whatsapp.net";
+const TCP_PORT: u16 = 443;
+const TCP_PORT_FALLBACK: u16 = 5222;
+const APP_VERSION: &str = "2.26.47.78";
+
+/// WhatsApp's native mobile registration public key (companion login makes no
+/// registration HTTP call, but the environment anchors the trust roots).
+const WA_MOBILE_REGISTRATION_PUB_KEY: [u8; 32] = [
+    0x8e, 0x8c, 0x0f, 0x74, 0xc3, 0xeb, 0xc5, 0xd7, 0xa6, 0x86, 0x5c, 0x6c, 0x3c, 0x84, 0x38, 0x56,
+    0xb0, 0x61, 0x21, 0xcc, 0xe8, 0xea, 0x77, 0x4d, 0x22, 0xfb, 0x6f, 0x12, 0x25, 0x12, 0x30, 0x2d,
+];
+
+struct OsRngEphemeralKeyProvider;
+
+impl MobileEphemeralKeyProvider for OsRngEphemeralKeyProvider {
+    fn generate(&self) -> Result<KeyPair, MobileSessionError> {
+        Ok(KeyPair::generate(&mut rand::rng()))
+    }
+}
+
+fn environment() -> Result<MobileEnvironment, String> {
+    let registration =
+        RegistrationEndpoint::new(REGISTRATION_ENDPOINT).map_err(|e| format!("registration: {e}"))?;
+    let connection = TcpEndpoint::new(TCP_HOST, TCP_PORT).map_err(|e| format!("endpoint: {e}"))?;
+    let trust = MobileTrust::new(WA_MOBILE_REGISTRATION_PUB_KEY, WA_CERT_PUB_KEY)
+        .map_err(|e| format!("trust: {e}"))?;
+    MobileEnvironment::new(MOBILE_ENVIRONMENT_ID, registration, connection, trust)
+        .map_err(|e| format!("environment: {e}"))
+}
+
+fn fresh_keys(clock: &dyn Clock) -> MobileDeviceKeys {
+    let generated = CoreDevice::new_with_clock(clock);
+    MobileDeviceKeys {
+        registration_id: generated.registration_id,
+        noise_key: generated.noise_key,
+        identity_key: generated.identity_key,
+        signed_pre_key: generated.signed_pre_key,
+        signed_pre_key_id: generated.signed_pre_key_id,
+        signed_pre_key_signature: generated.signed_pre_key_signature,
+        adv_secret_key: generated.adv_secret_key,
+    }
+}
+
+/// Stable pseudo device id: generated once and kept next to the session.
+fn phone_id(dir: &str) -> String {
+    let path = std::path::Path::new(dir).join("phone_id");
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let trimmed = existing.trim();
+        if trimmed.len() >= 16 {
+            return trimmed.to_string();
+        }
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let id = format!("{:032x}", nanos ^ (std::process::id() as u128));
+    let _ = std::fs::write(&path, &id);
+    id
+}
+
+fn transport(runtime: Arc<dyn Runtime>) -> Result<Arc<dyn TransportFactory>, String> {
+    let primary = TokioTcpTransportFactory::new(TCP_HOST, TCP_PORT)
+        .map_err(|e| format!("primary transport: {e}"))?;
+    let fallback = TokioTcpTransportFactory::new(TCP_HOST, TCP_PORT_FALLBACK)
+        .map_err(|e| format!("fallback transport: {e}"))?;
+    Ok(Arc::new(RacingTransportFactory::new(
+        Arc::new(primary),
+        Arc::new(fallback),
+        runtime,
+    )))
+}
+
+async fn prepare_session(
+    backend: &Arc<SqliteStore>,
+    clock: &Arc<dyn Clock>,
+    dir: &str,
+) -> Result<Arc<MobileCompanionSession>, String> {
+    let app_version = MobileAppVersion::parse(APP_VERSION).map_err(|e| format!("app version: {e}"))?;
+
+    let device = MobileDevice::builder()
+        .manufacturer("Google".to_string())
+        .device("Pixel 8".to_string())
+        .os_version("14".to_string())
+        .os_build_number("UP1A.231005.007".to_string())
+        .phone_id(phone_id(dir))
+        .locale_language("en".to_string())
+        .locale_country("US".to_string())
+        .mcc("000".to_string())
+        .mnc("000".to_string())
+        .build();
+
+    let profile = MobileLoginProfile::new(MobilePlatform::Android, app_version, device)
+        .map_err(|e| format!("profile: {e}"))?;
+
+    let mut props_version = wa::device_props::AppVersion::default();
+    props_version.primary = Some(2);
+    props_version.secondary = Some(26);
+    props_version.tertiary = Some(47);
+    props_version.quaternary = Some(78);
+
+    let mut device_props = wa::DeviceProps::default();
+    device_props.os = Some("14".to_string());
+    device_props.version = MessageField::some(props_version);
+    device_props.platform_type = Some(wa::device_props::PlatformType::ANDROID_PHONE);
+
+    let existing = backend
+        .load()
+        .await
+        .map_err(|e| format!("load device: {e}"))?;
+
+    let (identity, pending_keys) = match existing.as_ref() {
+        Some(device) => (
+            RegistrationIdentity::from_public_keys(
+                device.identity_key.public_key.public_key_bytes(),
+                device.noise_key.public_key.public_key_bytes(),
+            ),
+            None,
+        ),
+        None => {
+            let keys = fresh_keys(&**clock);
+            let identity = RegistrationIdentity::from_public_keys(
+                keys.identity_key.public_key.public_key_bytes(),
+                keys.noise_key.public_key.public_key_bytes(),
+            );
+            (identity, Some(keys))
+        }
+    };
+
+    let built = MobileCompanionSession::builder()
+        .environment(environment()?)
+        .profile(profile)
+        .options(MobileLoginOptions::default())
+        .identity(identity)
+        .device_props(device_props)
+        .qr_platform(CompanionQrPlatform::ANDROID_PHONE)
+        .prologue(MobileNoisePrologue::new(DICT_VERSION))
+        .ephemeral_keys(Arc::new(OsRngEphemeralKeyProvider))
+        .build()
+        .map_err(|e| format!("session build: {e}"))?;
+
+    let session = Arc::new(
+        built
+            .with_certificate_expiry_policy(MobileCertificateExpiryPolicy::IfPresent)
+            .with_pairing_display("Android".to_string())
+            .map_err(|e| format!("pairing display: {e}"))?,
+    );
+
+    if let Some(keys) = pending_keys {
+        let backend_dyn: Arc<dyn Backend> = Arc::clone(backend) as Arc<dyn Backend>;
+        session
+            .provision(backend_dyn, keys)
+            .await
+            .map_err(|e| format!("provision: {e}"))?;
+    }
+
+    Ok(session)
+}
+
+fn spawn_http(port: u16, shared: Arc<Mutex<BridgeState>>) {
+    std::thread::spawn(move || super::serve(port, shared));
+}
+
+pub fn run(dir: String, port: u16) {
+    let _ = log_sink();
+    log::info!("mobile companion start dir={dir} port={port}");
+    let shared = state();
+
+    spawn_http(port, shared.clone());
+
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            shared.lock().unwrap().status = format!("runtime failed: {error}");
+            return;
+        }
+    };
+    let _ = crate::RUNTIME.set(runtime.handle().clone());
+
+    runtime.block_on(async move {
+        tokio::spawn(probe_network(shared.clone()));
+
+        let clock: Arc<dyn Clock> = Arc::new(GlobalClock);
+        let db_url = format!("{dir}/wa_mobile.db");
+        let db = match SqliteDatabase::open(
+            &db_url,
+            SqliteDatabaseConfig::default().with_read_pool_size(1),
+        )
+        .await
+        {
+            Ok(db) => db,
+            Err(error) => {
+                log::error!("sqlite open failed: {error}");
+                shared.lock().unwrap().status = format!("store failed: {error}");
+                return;
+            }
+        };
+        let backend = Arc::new(db.store(1).with_clock(Arc::clone(&clock)));
+
+        let session = match prepare_session(&backend, &clock, &dir).await {
+            Ok(session) => session,
+            Err(error) => {
+                log::error!("companion session failed: {error}");
+                shared.lock().unwrap().status = format!("session failed: {error}");
+                return;
+            }
+        };
+        log::info!("companion session ready");
+
+        let runtime_arc: Arc<dyn Runtime> = Arc::new(ClockedRuntime::new(
+            Arc::new(TokioRuntime),
+            Arc::clone(&clock),
+        ));
+        let transport = match transport(Arc::clone(&runtime_arc)) {
+            Ok(factory) => factory,
+            Err(error) => {
+                log::error!("transport failed: {error}");
+                shared.lock().unwrap().status = format!("transport failed: {error}");
+                return;
+            }
+        };
+
+        let backend_dyn: Arc<dyn Backend> = Arc::clone(&backend) as Arc<dyn Backend>;
+        let qr_state = shared.clone();
+        let connected_state = shared.clone();
+        let message_state = shared.clone();
+
+        let bot = Bot::builder()
+            .with_backend_arc(backend_dyn)
+            .with_runtime_arc(runtime_arc)
+            .with_mobile_companion_session(session, transport)
+            .on_qr_code(move |code, _timeout| {
+                let qr_state = qr_state.clone();
+                async move {
+                    log::info!("qr received ({} chars)", code.len());
+                    let mut guard = qr_state.lock().unwrap();
+                    guard.qr = Some(code);
+                    guard.status = "qr".to_string();
+                }
+            })
+            .on_connected(move |client| {
+                let connected_state = connected_state.clone();
+                async move {
+                    log::info!("connection open");
+                    *crate::client_slot().lock().unwrap() = Some(client);
+                    let mut guard = connected_state.lock().unwrap();
+                    guard.status = "open".to_string();
+                    guard.qr = None;
+                }
+            })
+            .on_message(move |ctx| {
+                let message_state = message_state.clone();
+                async move {
+                    let text = ctx.message.text_content().unwrap_or_default();
+                    if text.is_empty() {
+                        return;
+                    }
+                    let chat = ctx.info.source.sender.to_string();
+                    let from_me = ctx.info.source.is_from_me;
+                    let mut guard = message_state.lock().unwrap();
+                    let next_id = format!("local-{}", guard.messages.len() + 1);
+                    guard.messages.push(crate::Msg {
+                        id: next_id,
+                        chat: chat.clone(),
+                        from: chat,
+                        from_me,
+                        text: text.to_string(),
+                        ts: std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0),
+                        name: None,
+                    });
+                    if guard.messages.len() > 500 {
+                        guard.messages.remove(0);
+                    }
+                }
+            })
+            .on_logged_out(move |_info| async move {
+                log::warn!("logged out");
+            })
+            .build()
+            .await;
+
+        match bot {
+            Ok(bot) => {
+                let _ = bot.run().await;
+            }
+            Err(error) => {
+                log::error!("bot build failed: {error}");
+                shared.lock().unwrap().status = format!("build failed: {error}");
+            }
+        }
+    });
+}

@@ -30,7 +30,7 @@ class MediaStore(private val api: BridgeApi = BridgeApi()) {
                     while (bounds.outWidth / sample > maxPx || bounds.outHeight / sample > maxPx * 2) sample *= 2
                     BitmapFactory.decodeByteArray(
                         bytes, 0, bytes.size,
-                        BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = BitmapFactory.Config.RGB_565 },
+                        BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 },
                     )?.asImageBitmap()
                 }.getOrNull()
             }?.also { cache.put(url, it) }

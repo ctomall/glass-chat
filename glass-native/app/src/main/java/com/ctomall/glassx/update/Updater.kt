@@ -49,8 +49,16 @@ object Updater {
 
     val manifestUrl: String get() = BuildConfig.OTA_MANIFEST_URL
 
-    fun currentVersionCode(context: Context): Int = Build.VERSION.SDK_INT >= 33 run {
-        context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt()
+    fun currentVersionCode(context: Context): Int = try {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        if (Build.VERSION.SDK_INT >= 33) {
+            info.longVersionCode.toInt()
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode
+        }
+    } catch (error: android.content.pm.PackageManager.NameNotFoundException) {
+        BuildConfig.VERSION_CODE
     }
 
     /** Returns the newer release, or null when this build is already the newest. */

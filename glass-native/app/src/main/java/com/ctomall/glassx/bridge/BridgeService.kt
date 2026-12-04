@@ -26,7 +26,7 @@ class BridgeService : Service() {
         super.onCreate()
         createChannel()
         val open = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val content = PendingIntent.getActivity(this, 1, open, flags)
@@ -41,7 +41,6 @@ class BridgeService : Service() {
             .setSmallIcon(R.drawable.ic_stat_glass)
             .setContentIntent(content)
             .setOngoing(true)
-            .setSilent(true)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)

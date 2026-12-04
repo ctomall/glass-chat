@@ -1,0 +1,8 @@
+com.ctomall.glassx.app-pngs-0 F:\ai-ctomall\glass-native\app\build\generated\res\pngs\debug
+com.ctomall.glassx.app-updated_navigation_xml-1 F:\ai-ctomall\glass-native\app\build\generated\updated_navigation_xml\debug
+com.ctomall.glassx.app-packageDebugResources-2 F:\ai-ctomall\glass-native\app\build\intermediates\incremental\debug\packageDebugResources\merged.dir
+com.ctomall.glassx.app-packageDebugResources-3 F:\ai-ctomall\glass-native\app\build\intermediates\incremental\debug\packageDebugResources\stripped.dir
+com.ctomall.glassx.app-debug-4 F:\ai-ctomall\glass-native\app\build\intermediates\merged_res\debug\mergeDebugResources
+com.ctomall.glassx.app-debug-5 F:\ai-ctomall\glass-native\app\src\debug\res
+com.ctomall.glassx.app-main-6 F:\ai-ctomall\glass-native\app\src\main\res
+gradleHome-0 E:\dev\gradle-home

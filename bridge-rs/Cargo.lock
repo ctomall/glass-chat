@@ -602,6 +602,7 @@ dependencies = [
  "aes-gcm",
  "base64 0.22.1",
  "jni",
+ "libsqlite3-sys",
  "log",
  "qrcode",
  "rand",

@@ -33,6 +33,7 @@ log = "0.4"
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 aes-gcm = "0.11"
+libsqlite3-sys = { version = "0.40", features = ["bundled"] }
 
 [profile.release]
 opt-level = "z"

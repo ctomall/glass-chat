@@ -939,7 +939,7 @@ pub extern "system" fn Java_com_glass_chat_WaNative_nativeStart(
         let mut guard = shared.lock().unwrap();
         guard.messages = messages;
         guard.chats = chats;
-        guard.store = Some(std::sync::Arc::new(store));
+        guard.store = Some(store);
         let seed = guard.store.clone();
         let seed_messages = guard.messages.clone();
         let seed_chats = guard.chats.clone();

@@ -100,10 +100,8 @@ private val Dark: ColorScheme = darkColorScheme(
     error = Glass.red,
 )
 
-private val Types = Typography(
-    // System sans everywhere; sizes are set per composable.
-    defaultFontFamily = FontFamily.SansSerif,
-)
+// Default M3 type scale; sizes are set per composable.
+private val Types: Typography = Typography()
 
 @Composable
 fun GlassTheme(content: @Composable () -> Unit) {

@@ -28,7 +28,7 @@ object Notifications {
             android.content.pm.PackageManager.PERMISSION_GRANTED
         ) return
         val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("jid", chat.jid)
         }
         val pending = PendingIntent.getActivity(
@@ -43,7 +43,7 @@ object Notifications {
         val notification = builder
             .setContentTitle(chat.name ?: chat.number)
             .setContentText(message.text.ifBlank { "新消息" })
-            .setStyle(android.app.BigTextStyle().bigText(message.text))
+            .setStyle(android.app.Notification.BigTextStyle().bigText(message.text))
             .setSmallIcon(R.drawable.ic_stat_glass)
             .setContentIntent(pending)
             .setAutoCancel(true)

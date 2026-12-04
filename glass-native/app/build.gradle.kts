@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -15,15 +14,14 @@ val keystoreProps = Properties().apply {
     if (file.exists()) file.inputStream().use(::load)
 }
 val storeFile = keystoreProps.getProperty("storeFile")?.let { rootProject.file("keystore/$it") }
-val hasReleaseKey = storeFile != null && storeFile.exists &&
-    keystoreProps.getProperty("storePass") != null
+val hasReleaseKey = storeFile != null && storeFile.exists() && keystoreProps.getProperty("storePass") != null
 
 val appVersionCode: Int = (project.findProperty("glassx.versionCode") as String?)?.toIntOrNull() ?: 1
 val appVersionName: String = (project.findProperty("glassx.versionName") as String?) ?: "1.0.0"
 
-androidApplication {
+android {
     namespace = "com.ctomall.glassx"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.ctomall.glassx"
@@ -31,20 +29,13 @@ androidApplication {
         targetSdk = 34
         versionCode = appVersionCode
         versionName = appVersionName
+        buildConfigField("String", "OTA_MANIFEST_URL", "\"$otaManifestUrl\"")
     }
 
     buildFeatures {
         buildConfig = true
     }
-    buildTypes {
-        getByName("debug") {
-            if (hasReleaseKey) signingConfig = signingConfigs.getByName("glassx")
-        }
-        getByName("release") {
-            isMinifyEnabled = false
-            if (hasReleaseKey) signingConfig = signingConfigs.getByName("glassx")
-        }
-    }
+
     signingConfigs {
         create("glassx") {
             if (hasReleaseKey && storeFile != null) {
@@ -55,6 +46,23 @@ androidApplication {
             }
         }
     }
+
+    buildTypes {
+        getByName("debug") {
+            // Same key as release so a debug build can be upgraded by OTA too.
+            if (hasReleaseKey) signingConfig = signingConfigs.getByName("glassx")
+        }
+        getByName("release") {
+            isMinifyEnabled = false
+            if (hasReleaseKey) signingConfig = signingConfigs.getByName("glassx")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
     packaging {
         jniLibs {
             // Android 6+ loads page-aligned .so straight from the APK.
@@ -63,28 +71,20 @@ androidApplication {
     }
 }
 
-androidResources {
-    // JNI symbols in the Rust bridge are compiled for com.glass.chat.WaNative
-    noCompress += listOf("ogg")
-}
-
 androidComponents {
     onVariants { variant ->
-        val copyBridge = tasks.register<Copy>("copyBridge${variant.name.replaceFirstChar { it.uppercase() }}") {
+        val suffix = variant.name.replaceFirstChar { it.uppercase() }
+        // The Rust bridge (.so) is read from the sibling build output, never committed.
+        val copyBridge = tasks.register<Copy>("copyBridge$suffix") {
             from(bridgeLibs)
             include("arm64-v8a/*.so", "x86_64/*.so")
             into(layout.projectDirectory.dir("src/main/jniLibs"))
         }
         tasks.named("preBuild") { dependsOn(copyBridge) }
-        // The native build fails clearly when the Rust bridge is missing.
-        tasks.register<Delete>("cleanJniLibs${variant.name.replaceFirstChar { it.uppercase() }}") {
+        tasks.register<Delete>("cleanJniLibs$suffix") {
             delete(layout.projectDirectory.dir("src/main/jniLibs"))
         }
     }
-}
-
-kotlin {
-    jvmToolchain(17)
 }
 
 java {
@@ -96,15 +96,12 @@ java {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
-    implementation("androidx.compose.animation:animation")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.navigation:navigation-compose:2.10.2")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")

@@ -1,0 +1,11 @@
+R_DEF: Internal format may change without notice
+local
+color bg
+color icon_bg
+drawable ic_launcher_foreground
+drawable ic_stat_glass
+mipmap ic_launcher
+string app_name
+style Theme.GlassX
+xml file_paths
+xml network_security

@@ -172,7 +172,15 @@ public class MainActivity extends Activity {
                 fileCallback = callback;
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("image/*");
+                String type = "*/*";
+                String[] accept = params.getAcceptTypes();
+                if (accept != null && accept.length > 0 && accept[0] != null && !accept[0].isEmpty()) {
+                    String first = accept[0].split(",")[0].trim();
+                    if (!first.isEmpty()) {
+                        type = first;
+                    }
+                }
+                intent.setType(type);
                 try {
                     startActivityForResult(Intent.createChooser(intent, "选择图片"), FILE_PICK);
                     return true;

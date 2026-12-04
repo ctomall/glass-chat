@@ -368,6 +368,16 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                     .and_then(|v| v.as_str())
                     .unwrap_or("image/jpeg");
                 let caption = parsed.get("caption").and_then(|v| v.as_str()).unwrap_or("");
+                let kind = parsed
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("image")
+                    .to_string();
+                let file_name = parsed
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("file")
+                    .to_string();
                 let encoded = parsed.get("base64").and_then(|v| v.as_str()).unwrap_or("");
                 use base64::Engine as _;
                 let bytes = base64::engine::general_purpose::STANDARD
@@ -383,10 +393,15 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                     let mimetype = mimetype.to_string();
                     let caption = caption.to_string();
                     handle.spawn(async move {
+                        let media_type = if kind == "document" {
+                            whatsapp_rust::download::MediaType::Document
+                        } else {
+                            whatsapp_rust::download::MediaType::Image
+                        };
                         let uploaded = client
                             .upload(
                                 bytes,
-                                whatsapp_rust::download::MediaType::Image,
+                                media_type,
                                 whatsapp_rust::UploadOptions::default(),
                             )
                             .await;
@@ -394,22 +409,38 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                             log::warn!("image upload failed");
                             return;
                         };
-                        let mut image = wa::message::ImageMessage::default();
-                        image.url = Some(uploaded.url);
-                        image.direct_path = Some(uploaded.direct_path);
-                        image.media_key = Some(uploaded.media_key.to_vec());
-                        image.file_sha256 = Some(uploaded.file_sha256.to_vec());
-                        image.file_enc_sha256 = Some(uploaded.file_enc_sha256.to_vec());
-                        image.file_length = Some(uploaded.file_length);
-                        image.mimetype = Some(mimetype);
-                        if !caption.is_empty() {
-                            image.caption = Some(caption);
-                        }
                         let mut message = wa::Message::default();
-                        message.image_message = whatsapp_rust::waproto::protobuf::MessageField::some(image);
+                        if kind == "document" {
+                            let mut document = wa::message::DocumentMessage::default();
+                            document.url = Some(uploaded.url);
+                            document.direct_path = Some(uploaded.direct_path);
+                            document.media_key = Some(uploaded.media_key.to_vec());
+                            document.file_sha256 = Some(uploaded.file_sha256.to_vec());
+                            document.file_enc_sha256 = Some(uploaded.file_enc_sha256.to_vec());
+                            document.file_length = Some(uploaded.file_length);
+                            document.mimetype = Some(mimetype);
+                            document.file_name = Some(file_name.clone());
+                            document.title = Some(file_name.clone());
+                            message.document_message =
+                                whatsapp_rust::waproto::protobuf::MessageField::some(document);
+                        } else {
+                            let mut image = wa::message::ImageMessage::default();
+                            image.url = Some(uploaded.url);
+                            image.direct_path = Some(uploaded.direct_path);
+                            image.media_key = Some(uploaded.media_key.to_vec());
+                            image.file_sha256 = Some(uploaded.file_sha256.to_vec());
+                            image.file_enc_sha256 = Some(uploaded.file_enc_sha256.to_vec());
+                            image.file_length = Some(uploaded.file_length);
+                            image.mimetype = Some(mimetype);
+                            if !caption.is_empty() {
+                                image.caption = Some(caption);
+                            }
+                            message.image_message =
+                                whatsapp_rust::waproto::protobuf::MessageField::some(image);
+                        }
                         match client.send_message(jid, message).await {
-                            Ok(_) => log::info!("image sent"),
-                            Err(error) => log::warn!("image send failed: {error}"),
+                            Ok(_) => log::info!("media sent"),
+                            Err(error) => log::warn!("media send failed: {error}"),
                         }
                     });
                 }

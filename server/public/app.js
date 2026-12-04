@@ -499,9 +499,12 @@ function renderMessages() {
       const body =
         message.text ||
         (message.mediaUrl ? '' : message.media ? `[${message.type.replace(/Message$/, '')}]` : '')
+      const document = message.media && !message.mediaUrl
       const image = message.mediaUrl
         ? `<img class="bubble-img" src="${esc(message.mediaUrl)}" alt="" loading="lazy">`
-        : ''
+        : document
+          ? '<span class="doc-icon">📎</span> '
+          : ''
       const time = timeOf(message.ts)
       const gap = previous && (previous.from !== message.from || message.ts - previous.ts > 300_000)
       previous = message
@@ -676,13 +679,15 @@ $('file-picker').addEventListener('change', async (event) => {
     binary += String.fromCharCode.apply(null, bytes.subarray(index, index + chunk))
   }
 
-  toast('正在发送图片…')
+  toast(file.type.startsWith('image/') ? '正在发送图片…' : `正在发送 ${file.name}…`)
   try {
     await api('/api/upload', {
       method: 'POST',
       body: JSON.stringify({
         chat: state.activeChat,
-        mimetype: file.type || 'image/jpeg',
+        kind: file.type.startsWith('image/') ? 'image' : 'document',
+        name: file.name || 'file',
+        mimetype: file.type || 'application/octet-stream',
         base64: btoa(binary),
       }),
     })

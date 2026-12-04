@@ -325,7 +325,17 @@ pub fn run(dir: String, port: u16) {
                         return;
                     }
 
-                    let text = ctx.message.text_content().unwrap_or_default();
+                    let mut text = ctx.message.text_content().unwrap_or_default().to_string();
+                    let mut inbound_media: Option<String> = None;
+                    if let Some(document) = ctx.message.document_message.as_option() {
+                        inbound_media = document.mimetype.clone();
+                        if text.is_empty() {
+                            text = document
+                                .file_name
+                                .clone()
+                                .unwrap_or_else(|| "文件".to_string());
+                        }
+                    }
                     if text.is_empty() {
                         return;
                     }
@@ -349,7 +359,7 @@ pub fn run(dir: String, port: u16) {
                             from_me,
                             status: if from_me { "pending".to_string() } else { String::new() },
                         reactions: Vec::new(),
-                        media: None,
+                        media: inbound_media.clone(),
                             text: text.to_string(),
                             ts: std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH)
@@ -453,8 +463,8 @@ pub fn run(dir: String, port: u16) {
                                         .unwrap_or_else(|| jid.clone()),
                                     from_me,
                                     status: if from_me { "pending".to_string() } else { String::new() },
-                        reactions: Vec::new(),
-                        media: None,
+                                    reactions: Vec::new(),
+                                    media: None,
                                     text: text.to_string(),
                                     ts: wmi.message_timestamp.unwrap_or(0) as u64,
                                     name: None,

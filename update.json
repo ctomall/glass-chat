@@ -1,9 +1,9 @@
 {
-    "versionCode":  21,
-    "versionName":  "0.8.2",
-    "size":  8475578,
-    "sha256":  "5dcec95e7b313d79939a03d9c6e871f06ed2a94ac3b242a1d37778eaf01ec98a",
-    "apkUrl":  "https://github.com/ctomall/glass-chat/releases/download/v0.8.2/GlassChat.apk",
-    "notes":  "内置协议桥（Android 伴侣档案）；玻璃界面；AI 助手；GitHub OTA。",
-    "publishedAt":  "2026-12-04T09:05:06.5390368+08:00"
+    "versionCode":  22,
+    "versionName":  "0.9.0",
+    "size":  8479674,
+    "sha256":  "d05f68951b86ab169aec4bae97bb5b07445098a649c3a07c211ff30adda73a34",
+    "apkUrl":  "https://github.com/ctomall/glass-chat/releases/download/v0.9.0/GlassChat.apk",
+    "notes":  "前台服务保活；内置协议桥；玻璃界面；AI 助手；GitHub OTA。",
+    "publishedAt":  "2026-12-04T09:13:47.6011856+08:00"
 }

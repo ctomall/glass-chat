@@ -21,6 +21,7 @@ use whatsapp_rust::wacore::companion_reg::CompanionQrPlatform;
 use whatsapp_rust::wacore::handshake::WA_CERT_PUB_KEY;
 use whatsapp_rust::wacore::libsignal::protocol::KeyPair;
 use whatsapp_rust::types::events::{Event, EventKind};
+use whatsapp_rust::wacore::types::presence::ReceiptType;
 use whatsapp_rust::wacore::proto_helpers::MessageExt;
 use whatsapp_rust::wacore::store::traits::DeviceStore;
 use whatsapp_rust::wacore::store::{Device as CoreDevice, MobileDeviceKeys};
@@ -307,6 +308,7 @@ pub fn run(dir: String, port: u16) {
                         chat: chat.clone(),
                         from: chat,
                         from_me,
+                        status: if from_me { "pending".to_string() } else { String::new() },
                         text: text.to_string(),
                         ts: std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
@@ -373,6 +375,7 @@ pub fn run(dir: String, port: u16) {
                                         .clone()
                                         .unwrap_or_else(|| jid.clone()),
                                     from_me,
+                                    status: if from_me { "pending".to_string() } else { String::new() },
                                     text: text.to_string(),
                                     ts: wmi.message_timestamp.unwrap_or(0) as u64,
                                     name: None,
@@ -389,6 +392,33 @@ pub fn run(dir: String, port: u16) {
                             guard.chats.len(),
                             guard.messages.len()
                         );
+                    }
+                }
+            })
+            .on_event_for(&[EventKind::Receipt], {
+                let receipt_state = shared.clone();
+                move |event, _client| {
+                    let receipt_state = receipt_state.clone();
+                    async move {
+                        let Event::Receipt(receipt) = &*event else { return };
+                        let status = match receipt.r#type {
+                            ReceiptType::Read | ReceiptType::ReadSelf => "read",
+                            ReceiptType::Played | ReceiptType::PlayedSelf => "played",
+                            ReceiptType::Delivered => "delivered",
+                            _ => return,
+                        };
+                        let mut guard = receipt_state.lock().unwrap();
+                        let mut touched = 0usize;
+                        for id in &receipt.message_ids {
+                            let id = id.to_string();
+                            for message in guard.messages.iter_mut().filter(|m| m.id == id) {
+                                message.status = status.to_string();
+                                touched += 1;
+                            }
+                        }
+                        if touched > 0 {
+                            log::info!("receipt {status} for {touched} message(s)");
+                        }
                     }
                 }
             })

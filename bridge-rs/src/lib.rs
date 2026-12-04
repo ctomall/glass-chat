@@ -72,7 +72,7 @@ pub(crate) struct Msg {
     from_me: bool,
     text: String,
     ts: u64,
-    name: Option<String>,
+    name: Option<String>,    pub status: String,
 }
 
 pub(crate) struct ChatEntry {

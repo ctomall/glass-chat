@@ -690,6 +690,21 @@ textarea:focus {
   color: rgba(245, 245, 250, 0.45);
 }
 
+.ticks {
+  margin-left: 4px;
+  font-size: 10px;
+  letter-spacing: -1px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.ticks.pending {
+  color: rgba(255, 255, 255, 0.38);
+}
+
+.ticks.read {
+  color: #7cc4ff;
+}
+
 .bubble.me .meta {
   color: rgba(255, 255, 255, 0.66);
 }

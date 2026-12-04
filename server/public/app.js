@@ -474,9 +474,16 @@ function renderMessages() {
       const time = timeOf(message.ts)
       const gap = previous && (previous.from !== message.from || message.ts - previous.ts > 300_000)
       previous = message
-      return `<div class="bubble${mine ? ' me' : ''}${gap ? ' gap' : ''}${message.text ? '' : ' media'}">${esc(body)}<span class="meta">${esc(time)}</span></div>`
+      return `<div class="bubble${mine ? ' me' : ''}${gap ? ' gap' : ''}${message.text ? '' : ' media'}">${esc(body)}<span class="meta">${esc(time)}${mine ? tickMark(message.status) : ''}</span></div>`
     })
     .join('')
+}
+
+function tickMark(status) {
+  if (status === 'read' || status === 'played') return '<span class="ticks read">✓✓</span>'
+  if (status === 'delivered') return '<span class="ticks">✓✓</span>'
+  if (status === 'sent') return '<span class="ticks">✓</span>'
+  return '<span class="ticks pending">✓</span>'
 }
 
 function scrollToEnd() {

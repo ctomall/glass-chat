@@ -1,9 +1,9 @@
 {
-    "versionCode":  22,
-    "versionName":  "0.9.0",
+    "versionCode":  23,
+    "versionName":  "0.9.1",
     "size":  8479674,
-    "sha256":  "d05f68951b86ab169aec4bae97bb5b07445098a649c3a07c211ff30adda73a34",
-    "apkUrl":  "https://github.com/ctomall/glass-chat/releases/download/v0.9.0/GlassChat.apk",
-    "notes":  "foreground service; embedded bridge; glass UI; AI; GitHub OTA",
-    "publishedAt":  "2026-12-04T09:14:19.3092927+08:00"
+    "sha256":  "71b56e854df7c27de656958b17e1a87fdfe018b251027ce9df8c8aff290dabe3",
+    "apkUrl":  "https://github.com/ctomall/glass-chat/releases/download/v0.9.1/GlassChat.apk",
+    "notes":  "foreground service keeps the bridge alive",
+    "publishedAt":  "2026-12-04T09:16:56.1461071+08:00"
 }

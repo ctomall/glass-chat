@@ -471,7 +471,12 @@ function renderMessages() {
   box.innerHTML = state.messages
     .map((message) => {
       const mine = message.fromMe
-      const body = message.text || (message.media ? `[${message.type.replace(/Message$/, '')}]` : '')
+      const body =
+        message.text ||
+        (message.mediaUrl ? '' : message.media ? `[${message.type.replace(/Message$/, '')}]` : '')
+      const image = message.mediaUrl
+        ? `<img class="bubble-img" src="${esc(message.mediaUrl)}" alt="" loading="lazy">`
+        : ''
       const time = timeOf(message.ts)
       const gap = previous && (previous.from !== message.from || message.ts - previous.ts > 300_000)
       previous = message
@@ -481,7 +486,7 @@ function renderMessages() {
               .map((emoji) => `<span>${esc(emoji)}</span>`)
               .join('')}</div>`
           : ''
-      return `<div class="bubble${mine ? ' me' : ''}${gap ? ' gap' : ''}${message.text ? '' : ' media'}" data-id="${esc(message.id)}">${esc(body)}${reactions}<span class="meta">${esc(time)}${mine ? tickMark(message.status) : ''}</span></div>`
+      return `<div class="bubble${mine ? ' me' : ''}${gap ? ' gap' : ''}${message.text ? '' : ' media'}" data-id="${esc(message.id)}">${image}${esc(body)}${reactions}<span class="meta">${esc(time)}${mine ? tickMark(message.status) : ''}</span></div>`
     })
     .join('')
 }

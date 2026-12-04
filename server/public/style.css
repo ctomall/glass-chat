@@ -682,6 +682,16 @@ textarea:focus {
   color: rgba(245, 245, 250, 0.72);
 }
 
+.bubble-img {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  object-fit: cover;
+  border-radius: 14px;
+  margin-bottom: 4px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
 .bubble .meta {
   display: block;
   font-size: 10.5px;

@@ -46,7 +46,7 @@
 
 | # | 功能 | 实现要点 | 状态 | 量 |
 |---|---|---|---|---|
-| 3.1 | 图片/视频收发 | 库：上传加密→CDN→发 media message；接收下载→解密。桥要暴露 `/api/media/:id` 流式接口 | ⏳ | L |
+| 3.1 | 图片接收 | `client.download(ImageMessage)` → 内存 → `/api/media/<id>`；气泡渲染 `<img>` | 🚧 0.15.0（发送待做） | L |
 | 3.2 | 语音条 | `record`(MediaRecorder，支持暂停/续录) → ptt 发送；播放用 Media3 | ⏳ | M |
 | 3.3 | 文件 | document message + 下载进度 | ⏳ | M |
 | 3.4 | 多图/相册 | 库支持 album（多张一条气泡） | ⏳ | M |

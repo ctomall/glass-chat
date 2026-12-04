@@ -82,6 +82,7 @@ pub(crate) struct Msg {
     name: Option<String>,
     pub status: String,
     pub reactions: Vec<String>,
+    pub media: Option<String>,
 }
 
 pub(crate) struct ChatEntry {
@@ -103,6 +104,7 @@ pub(crate) struct BridgeState {
     messages: Vec<Msg>,
     pub chats: Vec<ChatEntry>,
     pub settings: Settings,
+    pub media: std::collections::HashMap<String, (Vec<u8>, String)>,
 }
 
 static STATE: OnceLock<Arc<Mutex<BridgeState>>> = OnceLock::new();
@@ -119,6 +121,7 @@ pub(crate) fn state() -> Arc<Mutex<BridgeState>> {
                 messages: Vec::new(),
                 chats: Vec::new(),
 
+                media: std::collections::HashMap::new(),
                 settings: Settings {
 
                     ghost: false,
@@ -224,6 +227,16 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
     let mut parts = first.split_whitespace();
     let method = parts.next().unwrap_or("GET");
     let path = parts.next().unwrap_or("/");
+
+    if let Some(rest) = path.strip_prefix("/api/media/") {
+        let id = rest.split('?').next().unwrap_or("").to_string();
+        let found = shared.lock().unwrap().media.get(&id).cloned();
+        match found {
+            Some((bytes, mime)) => http(stream, 200, &mime, &bytes),
+            None => json_reply(stream, 404, json!({ "error": "no media" })),
+        }
+        return;
+    }
 
     if method == "POST" && path.starts_with("/api/send") {
         let body_start = text.find("\r\n\r\n").map(|i| i + 4).unwrap_or(text.len());
@@ -461,7 +474,8 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                         "ts": m.ts * 1000,
                         "type": "conversation",
                         "text": m.text,
-                        "media": Value::Null,
+                        "media": m.media,
+                        "mediaUrl": m.media.as_ref().map(|_| format!("/api/media/{}", m.id)),
                         "name": m.name,
                         "status": m.status,
                         "reactions": m.reactions,

@@ -30,6 +30,7 @@ use whatsapp_rust::wacore_binary::token::DICT_VERSION;
 use whatsapp_rust::waproto::protobuf::MessageField;
 use whatsapp_rust::waproto::whatsapp as wa;
 use whatsapp_rust::bot::Bot;
+use whatsapp_rust::download::DownloadLimits;
 use whatsapp_rust::{
     ClockedRuntime, MobileCompanionSession, MobileEphemeralKeyProvider, Runtime, TokioRuntime,
 };
@@ -346,6 +347,7 @@ pub fn run(dir: String, port: u16) {
                             from_me,
                             status: if from_me { "pending".to_string() } else { String::new() },
                         reactions: Vec::new(),
+                        media: None,
                             text: text.to_string(),
                             ts: std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH)
@@ -358,6 +360,27 @@ pub fn run(dir: String, port: u16) {
                         }
                         guard.settings.hide_ticks
                     };
+
+                    // Inbound media: download + decrypt into memory, then expose
+                    // it through /api/media/<id> for the WebView.
+                    let image = ctx.message.image_message.as_option().cloned();
+                    if let Some(image) = image {
+                        let mimetype = image.mimetype.clone().unwrap_or_else(|| "image/jpeg".into());
+                        let client = crate::client_slot().lock().unwrap().clone();
+                        if let Some(client) = client {
+                            match client.download(&image, DownloadLimits::default()).await {
+                                Ok(bytes) => {
+                                    let mut guard = message_state.lock().unwrap();
+                                    guard.media.insert(message_id.clone(), (bytes, mimetype.clone()));
+                                    if let Some(message) = guard.messages.iter_mut().find(|m| m.id == message_id) {
+                                        message.media = Some(mimetype);
+                                    }
+                                    log::info!("media stored for {message_id}");
+                                }
+                                Err(error) => log::warn!("media download failed: {error}"),
+                            }
+                        }
+                    }
 
                     // Read receipts (and therefore the other side's blue ticks)
                     // are user-visible: honour the privacy switch.
@@ -429,6 +452,7 @@ pub fn run(dir: String, port: u16) {
                                     from_me,
                                     status: if from_me { "pending".to_string() } else { String::new() },
                         reactions: Vec::new(),
+                        media: None,
                                     text: text.to_string(),
                                     ts: wmi.message_timestamp.unwrap_or(0) as u64,
                                     name: None,

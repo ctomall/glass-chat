@@ -683,13 +683,18 @@ $('file-picker').addEventListener('change', async (event) => {
     binary += String.fromCharCode.apply(null, bytes.subarray(index, index + chunk))
   }
 
-  toast(file.type.startsWith('image/') ? '正在发送图片…' : `正在发送 ${file.name}…`)
+  toast(`正在发送 ${file.name}…`)
   try {
+    const kind = file.type.startsWith('image/')
+      ? 'image'
+      : file.type.startsWith('video/')
+        ? 'video'
+        : 'document'
     await api('/api/upload', {
       method: 'POST',
       body: JSON.stringify({
         chat: state.activeChat,
-        kind: file.type.startsWith('image/') ? 'image' : 'document',
+        kind,
         name: file.name || 'file',
         mimetype: file.type || 'application/octet-stream',
         base64: btoa(binary),

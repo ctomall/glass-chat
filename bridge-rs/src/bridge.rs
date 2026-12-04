@@ -327,6 +327,22 @@ pub fn run(dir: String, port: u16) {
 
                     let mut text = ctx.message.text_content().unwrap_or_default().to_string();
                     let mut inbound_media: Option<String> = None;
+                    if let Some(audio) = ctx.message.audio_message.as_option() {
+                        inbound_media = audio.mimetype.clone();
+                        if text.is_empty() {
+                            text = if audio.ptt.unwrap_or(false) {
+                                "[语音]".to_string()
+                            } else {
+                                "[音频]".to_string()
+                            };
+                        }
+                    }
+                    if let Some(video) = ctx.message.video_message.as_option() {
+                        inbound_media = video.mimetype.clone();
+                        if text.is_empty() {
+                            text = "[视频]".to_string();
+                        }
+                    }
                     if let Some(document) = ctx.message.document_message.as_option() {
                         inbound_media = document.mimetype.clone();
                         if text.is_empty() {

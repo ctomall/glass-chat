@@ -1,8 +1,8 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.glass.chat"
-    android:versionCode="37"
-    android:versionName="0.19.2">
+    android:versionCode="38"
+    android:versionName="0.20.0">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -46,6 +46,7 @@
             android:foregroundServiceType="dataSync" />
     </application>
 </manifest>
+
 
 
 

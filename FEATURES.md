@@ -47,9 +47,9 @@
 | # | 功能 | 实现要点 | 状态 | 量 |
 |---|---|---|---|---|
 | 3.1 | 图片接收 | `client.download(ImageMessage)` → 内存 → `/api/media/<id>`；气泡渲染 `<img>` | 🚧 0.15.0（发送待做） | L |
-| 3.2 | 语音条 | `record`(MediaRecorder，支持暂停/续录) → ptt 发送；播放用 Media3 | ⏳ | M |
+| 3.2 | 语音条 | 原生 `MediaRecorder` OGG/Opus → `AudioMessage{ptt:true}`；播放待做 | 🚧 0.19.2 | M |
 | 3.3 | 文件 | 上传 `MediaType::Document` + 入站显示文件名；下载待做 | 🚧 0.18.0 | M |
-| 3.4 | 多图/相册 | 库支持 album（多张一条气泡） | ⏳ | M |
+| 3.4 | 视频 | `VideoMessage` 上传发送；入站占位 | 🚧 0.20.0 | M |
 | 3.5 | View-once | 收/发一次性媒体；Web 档案拿不到密钥，需 Android 档案（我们已是） | ⏳ | M |
 | 3.6 | 转写 | 本地 whisper.cpp（小模型 ~40MB）或云端 STT；对语音条做 | ⏳ | L |
 | 3.7 | 贴纸 | 收贴纸包 → WebP；"贴纸工坊"= 抠图 + 打包 + 上传 | ⏳ | L |

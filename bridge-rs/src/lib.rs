@@ -414,7 +414,22 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                             return;
                         };
                         let mut message = wa::Message::default();
-                        if kind == "audio" {
+                        if kind == "video" {
+                            let mut video = wa::message::VideoMessage::default();
+                            video.url = Some(uploaded.url);
+                            video.direct_path = Some(uploaded.direct_path);
+                            video.media_key = Some(uploaded.media_key.to_vec());
+                            video.file_sha256 = Some(uploaded.file_sha256.to_vec());
+                            video.file_enc_sha256 = Some(uploaded.file_enc_sha256.to_vec());
+                            video.file_length = Some(uploaded.file_length);
+                            video.mimetype = Some(mimetype);
+                            video.seconds = Some(seconds.max(1) as u32);
+                            if !caption.is_empty() {
+                                video.caption = Some(caption);
+                            }
+                            message.video_message =
+                                whatsapp_rust::waproto::protobuf::MessageField::some(video);
+                        } else if kind == "audio" {
                             let mut audio = wa::message::AudioMessage::default();
                             audio.url = Some(uploaded.url);
                             audio.direct_path = Some(uploaded.direct_path);

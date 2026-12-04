@@ -564,6 +564,48 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void resetSession() {
+            android.util.Log.w("GlassChat", "resetting WhatsApp session store");
+            String[] names = { "wa_mobile.db", "wa_mobile.db-wal", "wa_mobile.db-shm", "phone_id" };
+            for (String name : names) {
+                File file = new File(getFilesDir(), name);
+                if (file.exists() && !file.delete()) {
+                    android.util.Log.w("GlassChat", "could not delete " + name);
+                }
+            }
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    Intent relaunch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                    if (relaunch != null) {
+                        relaunch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(relaunch);
+                    }
+                    android.os.Process.killProcess(android.os.Process.myPid());
+                }
+            }, 400L);
+        }
+
+        @JavascriptInterface
+        public String startVoice() {
+            String result = VoiceRecorder.start(MainActivity.this);
+            if ("permission".equals(result)) {
+                requestPermissions(new String[] { android.Manifest.permission.RECORD_AUDIO }, 1003);
+            }
+            return result;
+        }
+
+        @JavascriptInterface
+        public String stopVoice(String chat) {
+            return VoiceRecorder.stopAndSend(MainActivity.this, chat, BRIDGE_PORT, null);
+        }
+
+        @JavascriptInterface
+        public String voiceSeconds() {
+            return String.valueOf(VoiceRecorder.elapsedSeconds());
+        }
+
+        @JavascriptInterface
         public void copyDiagnostics(String text) {
             ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (manager != null) {

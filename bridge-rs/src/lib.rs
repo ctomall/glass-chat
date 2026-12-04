@@ -373,6 +373,10 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                     .and_then(|v| v.as_str())
                     .unwrap_or("image")
                     .to_string();
+                let seconds = parsed
+                    .get("seconds")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(1);
                 let file_name = parsed
                     .get("name")
                     .and_then(|v| v.as_str())
@@ -393,10 +397,10 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                     let mimetype = mimetype.to_string();
                     let caption = caption.to_string();
                     handle.spawn(async move {
-                        let media_type = if kind == "document" {
-                            whatsapp_rust::download::MediaType::Document
-                        } else {
-                            whatsapp_rust::download::MediaType::Image
+                        let media_type = match kind.as_str() {
+                            "audio" => whatsapp_rust::download::MediaType::Audio,
+                            "document" => whatsapp_rust::download::MediaType::Document,
+                            _ => whatsapp_rust::download::MediaType::Image,
                         };
                         let uploaded = client
                             .upload(
@@ -410,7 +414,20 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                             return;
                         };
                         let mut message = wa::Message::default();
-                        if kind == "document" {
+                        if kind == "audio" {
+                            let mut audio = wa::message::AudioMessage::default();
+                            audio.url = Some(uploaded.url);
+                            audio.direct_path = Some(uploaded.direct_path);
+                            audio.media_key = Some(uploaded.media_key.to_vec());
+                            audio.file_sha256 = Some(uploaded.file_sha256.to_vec());
+                            audio.file_enc_sha256 = Some(uploaded.file_enc_sha256.to_vec());
+                            audio.file_length = Some(uploaded.file_length);
+                            audio.mimetype = Some(mimetype);
+                            audio.ptt = Some(true);
+                            audio.seconds = Some(seconds.max(1) as u32);
+                            message.audio_message =
+                                whatsapp_rust::waproto::protobuf::MessageField::some(audio);
+                        } else if kind == "document" {
                             let mut document = wa::message::DocumentMessage::default();
                             document.url = Some(uploaded.url);
                             document.direct_path = Some(uploaded.direct_path);

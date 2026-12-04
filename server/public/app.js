@@ -187,9 +187,13 @@ function drawQr() {
         : `登录记录 ${kb} KB`
       store.style.color = waiting ? 'rgba(255,214,140,0.85)' : 'rgba(245,245,250,0.42)'
       if (waiting) text.textContent = '已有登录记录，正在重连'
+      const reset = $('reset-session')
+      if (reset) reset.hidden = !(waiting && window.AndroidShell && window.AndroidShell.resetSession)
     } else {
       store.textContent = '尚无登录记录（首次配对）'
       store.style.color = 'rgba(245,245,250,0.42)'
+      const reset = $('reset-session')
+      if (reset) reset.hidden = true
     }
   }
 
@@ -696,6 +700,53 @@ $('file-picker').addEventListener('change', async (event) => {
   }
 })
 
+let recording = false
+let recTimer
+
+function voiceToggle() {
+  const shell = window.AndroidShell
+  if (!shell || !shell.startVoice) {
+    toast('语音录制需在 App 内使用')
+    return
+  }
+  if (!state.activeChat) {
+    toast('先打开一个会话')
+    return
+  }
+  if (!recording) {
+    const result = shell.startVoice()
+    if (result === 'permission') {
+      toast('请允许录音权限后重试')
+      return
+    }
+    if (result === 'unsupported') {
+      toast('系统需要 Android 10 及以上')
+      return
+    }
+    if (result !== 'ok') {
+      toast(`无法录音：${result}`)
+      return
+    }
+    recording = true
+    $('voice-btn').classList.add('recording')
+    $('voice-hint').hidden = false
+    $('voice-hint').textContent = '录音中 0s · 再点一次麦克风发送'
+    recTimer = setInterval(() => {
+      $('voice-hint').textContent = `录音中 ${shell.voiceSeconds()}s · 再点一次麦克风发送`
+    }, 500)
+    return
+  }
+
+  clearInterval(recTimer)
+  recording = false
+  $('voice-btn').classList.remove('recording')
+  $('voice-hint').hidden = true
+  const result = shell.stopVoice(state.activeChat)
+  toast(result && result.startsWith('sent') ? '语音已发送' : `发送失败：${result}`)
+}
+
+$('voice-btn').addEventListener('click', voiceToggle)
+
 $('composer').addEventListener('submit', sendMessage)
 $('input').addEventListener('input', () => {
   autoGrow()
@@ -1010,6 +1061,12 @@ $('update-source-btn').addEventListener('click', () => {
 })
 
 $('settings-btn').addEventListener('click', openSettings)
+
+$('reset-session').addEventListener('click', () => {
+  if (!window.AndroidShell || !window.AndroidShell.resetSession) return
+  if (!confirm('将删除本机登录记录并重新生成二维码，需要重新扫码。确定吗？')) return
+  window.AndroidShell.resetSession()
+})
 
 $('empty-new').addEventListener('click', () => $('new-chat-btn').click())
 $('empty-refresh').addEventListener('click', async () => {

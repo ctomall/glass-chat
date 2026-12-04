@@ -202,12 +202,18 @@ cd android
 
 ### 发布到 GitHub Releases
 
+用 `gh` CLI，不需要额外配 token（`gh auth login` 一次即可）：
+
 ```powershell
-$env:GITHUB_TOKEN = "ghp_xxx"      # 需要 repo 写权限
-.\tools\publish-github.ps1 -Repo 你的名字/glass-chat -Notes "修复了 xxx"
+cd android
+.\build.ps1 -VersionCode 22 -VersionName 0.8.3 -Notes "修复了 xxx"
+cd ..
+.\tools\publish-github.ps1 -Notes "修复了 xxx"
 ```
 
-脚本会：读 APK 版本 → 建 Release（已存在则复用）→ 上传/替换 `GlassChat.apk` → 用真实 sha256 覆盖仓库里的 `update.json`。
+脚本会：从 APK 读 versionCode/versionName → 建 Release（已存在则 `--clobber` 覆盖）→ 用真实 size/sha256 重写 `update.json` → commit + push。最后打印 release / manifest / apk 三个地址。
+
+先跑 `-DryRun` 可以只看版本号和 sha、不动远程。
 
 > GitHub 的 raw / Release 下载在国内可能不稳定，手机端要能直连；不行就把更新源指向自己的服务器，格式完全一样。
 

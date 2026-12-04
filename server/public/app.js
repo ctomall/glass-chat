@@ -637,6 +637,35 @@ $('update-btn').addEventListener('click', () => {
   }
 })
 
+$('attach-btn').addEventListener('click', () => $('file-picker').click())
+
+$('file-picker').addEventListener('change', async (event) => {
+  const file = event.target.files && event.target.files[0]
+  event.target.value = ''
+  if (!file || !state.activeChat) return
+
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let binary = ''
+  const chunk = 0x8000
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(index, index + chunk))
+  }
+
+  toast('正在发送图片…')
+  try {
+    await api('/api/upload', {
+      method: 'POST',
+      body: JSON.stringify({
+        chat: state.activeChat,
+        mimetype: file.type || 'image/jpeg',
+        base64: btoa(binary),
+      }),
+    })
+  } catch (error) {
+    toast(error.message)
+  }
+})
+
 $('composer').addEventListener('submit', sendMessage)
 $('input').addEventListener('input', () => {
   autoGrow()
@@ -909,7 +938,19 @@ function notifyTyping(chat, hasText) {
 
 function openSettings() {
   applySettings()
+  refreshDiagnostics()
   $('settings-sheet').hidden = false
+}
+
+function refreshDiagnostics() {
+  const shell = window.AndroidShell
+  const app = shell && shell.appVersion ? shell.appVersion() : '网页版'
+  const bridge = shell && shell.bridgeVersion ? shell.bridgeVersion() : '—'
+  const session = state.session || {}
+  $('diag-app').textContent = app
+  $('diag-bridge').textContent = bridge
+  $('diag-state').textContent = session.status || '—'
+  $('diag-counts').textContent = `${state.chats.length} 会话 / ${state.messages.length} 条`
 }
 
 $('update-source-btn').addEventListener('click', () => {

@@ -131,6 +131,8 @@
         </div>
 
         <form id="composer" class="composer glass">
+          <button type="button" id="attach-btn" class="icon-btn attach-btn" aria-label="发送图片">＋</button>
+          <input type="file" id="file-picker" accept="image/*" hidden />
           <textarea id="input" rows="1" placeholder="写点什么…"></textarea>
           <button type="submit" id="send-btn" class="send" aria-label="发送">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -205,6 +207,14 @@
           <div class="set-row">
             <div class="set-label">更新源<span class="set-hint">GitHub 仓库（owner/repo）或 update.json 地址</span></div>
             <button class="chip" id="update-source-btn" type="button">设置</button>
+          </div>
+          <div class="set-row">
+            <div class="set-label">版本<span class="set-hint" id="diag-app">—</span></div>
+            <span class="muted small" id="diag-bridge">—</span>
+          </div>
+          <div class="set-row">
+            <div class="set-label">连接状态<span class="set-hint" id="diag-state">—</span></div>
+            <span class="muted small" id="diag-counts">—</span>
           </div>
         </div>
         <p class="set-note muted small">

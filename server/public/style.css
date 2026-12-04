@@ -782,6 +782,14 @@ textarea:focus {
   z-index: 3;
 }
 
+.attach-btn {
+  flex: none;
+  font-size: 17px;
+  width: 34px;
+  height: 34px;
+  align-self: center;
+}
+
 .composer textarea {
   border: none;
   background: transparent;

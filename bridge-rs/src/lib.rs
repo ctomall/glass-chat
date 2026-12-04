@@ -354,6 +354,64 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                 return json_reply(stream, 200, json!({ "ok": true }));
             }
         }
+        "/api/upload" => {
+            if method == "POST" {
+                let body_start = text.find("\r\n\r\n").map(|i| i + 4).unwrap_or(text.len());
+                let parsed: Value = serde_json::from_str(&text[body_start..]).unwrap_or(json!({}));
+                let chat = parsed.get("chat").and_then(|v| v.as_str()).unwrap_or("");
+                let mimetype = parsed
+                    .get("mimetype")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("image/jpeg");
+                let caption = parsed.get("caption").and_then(|v| v.as_str()).unwrap_or("");
+                let encoded = parsed.get("base64").and_then(|v| v.as_str()).unwrap_or("");
+                use base64::Engine as _;
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(encoded)
+                    .unwrap_or_default();
+                let client = client_slot().lock().unwrap().clone();
+                if bytes.is_empty() {
+                    return json_reply(stream, 400, json!({ "error": "empty payload" }));
+                }
+                if let (Some(client), Some(handle), Ok(jid)) =
+                    (client, RUNTIME.get(), chat.parse::<Jid>())
+                {
+                    let mimetype = mimetype.to_string();
+                    let caption = caption.to_string();
+                    handle.spawn(async move {
+                        let uploaded = client
+                            .upload(
+                                bytes,
+                                whatsapp_rust::download::MediaType::Image,
+                                whatsapp_rust::UploadOptions::default(),
+                            )
+                            .await;
+                        let Ok(uploaded) = uploaded else {
+                            log::warn!("image upload failed");
+                            return;
+                        };
+                        let mut image = wa::message::ImageMessage::default();
+                        image.url = Some(uploaded.url);
+                        image.direct_path = Some(uploaded.direct_path);
+                        image.media_key = Some(uploaded.media_key.to_vec());
+                        image.file_sha256 = Some(uploaded.file_sha256.to_vec());
+                        image.file_enc_sha256 = Some(uploaded.file_enc_sha256.to_vec());
+                        image.file_length = Some(uploaded.file_length);
+                        image.mimetype = Some(mimetype);
+                        if !caption.is_empty() {
+                            image.caption = Some(caption);
+                        }
+                        let mut message = wa::Message::default();
+                        message.image_message = whatsapp_rust::waproto::protobuf::MessageField::some(image);
+                        match client.send_message(jid, message).await {
+                            Ok(_) => log::info!("image sent"),
+                            Err(error) => log::warn!("image send failed: {error}"),
+                        }
+                    });
+                }
+                return json_reply(stream, 200, json!({ "ok": true }));
+            }
+        }
         "/api/react" => {
             if method == "POST" {
                 let body_start = text.find("\r\n\r\n").map(|i| i + 4).unwrap_or(text.len());

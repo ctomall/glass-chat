@@ -348,9 +348,69 @@ public final class NativeUi {
                 adapter.rows.clear();
                 adapter.rows.addAll(loaded);
                 adapter.notifyDataSetChanged();
-                list.setVisibility(View.VISIBLE);
+                list.setVisibility(loaded.isEmpty() ? View.GONE : View.VISIBLE);
+                if (loaded.isEmpty() && content.getChildCount() == 1) {
+                    showEmptyChats();
+                }
             });
         }).start();
+    }
+
+    private void newChatByNumber() {
+        final EditText input = new EditText(host);
+        input.setHint("8613800138000");
+        input.setInputType(InputType.TYPE_CLASS_PHONE);
+        new android.app.AlertDialog.Builder(host)
+                .setTitle("输入手机号（含国家码）")
+                .setView(input)
+                .setPositiveButton("开始", (dialog, which) -> {
+                    String digits = input.getText().toString().replaceAll("[^0-9]", "");
+                    if (digits.length() < 6) {
+                        Toast.makeText(host, "号码看起来不对", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    showThread(digits + "@s.whatsapp.net", digits);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showEmptyChats() {
+        LinearLayout box = new LinearLayout(host);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(28), dp(24), dp(28), dp(24));
+
+        TextView titleView = new TextView(host);
+        titleView.setText("还没有会话");
+        titleView.setTextColor(TEXT);
+        titleView.setTextSize(17f);
+        titleView.setGravity(Gravity.CENTER);
+
+        TextView hint = new TextView(host);
+        hint.setText("扫码登录后历史会自动同步；也可以直接用号码开始");
+        hint.setTextColor(MUTED);
+        hint.setTextSize(12.5f);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(8), 0, dp(18));
+
+        Button byNumber = pill("用号码新建会话");
+        byNumber.setOnClickListener(v -> newChatByNumber());
+
+        Button refresh = pill("刷新");
+        refresh.setOnClickListener(v -> showChats());
+
+        box.addView(titleView);
+        box.addView(hint);
+        box.addView(byNumber);
+        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        refreshParams.topMargin = dp(10);
+        box.addView(refresh, refreshParams);
+
+        content.removeAllViews();
+        content.addView(box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     /* ------------------------------------------------------------- thread */
@@ -379,6 +439,14 @@ public final class NativeUi {
         messages.setBackgroundColor(BG);
         MessageAdapter adapter = new MessageAdapter(new ArrayList<>());
         messages.setAdapter(adapter);
+        TextView noMessages = new TextView(host);
+        noMessages.setText("还没有消息");
+        noMessages.setTextColor(MUTED);
+        noMessages.setTextSize(13f);
+        noMessages.setGravity(Gravity.CENTER);
+        messages.setEmptyView(noMessages);
+        box.addView(noMessages, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         messages.setOnItemLongClickListener((parent, view, position, id) -> {
             if (position < adapter.rows.size()) {
                 showMessageActions(adapter.rows.get(position));

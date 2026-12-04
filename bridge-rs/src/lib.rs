@@ -342,7 +342,14 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                         "storeMode": if snapshot.store.as_ref().map(|s| s.encrypted()).unwrap_or(false) { "encrypted" } else { "plain" },
                         "storeKind": if snapshot.store.is_some() { "sqlite" } else { "memory" },
                         "net": snapshot.net,
-                        "me": Value::Null,
+                        "me": match client_slot().lock().unwrap().clone().and_then(|c| c.pn()) {
+                            Some(jid) => {
+                                let text = jid.to_string();
+                                let number = text.split('@').next().unwrap_or(text.as_str()).to_string();
+                                json!({ "id": text, "number": number, "name": Value::Null })
+                            }
+                            None => Value::Null,
+                        },
                     },
                     "chats": snapshot.chats.len(),
                     "messages": snapshot.messages.len(),

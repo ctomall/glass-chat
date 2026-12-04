@@ -62,6 +62,8 @@ public final class NativeUi {
     private TextView pairNet;
     private TextView pairStore;
     private Message pendingQuote;
+    private final java.util.Map<String, Switch> toggles = new java.util.HashMap<>();
+    private boolean syncingToggles;
 
     public NativeUi(Activity host) {
         this.host = host;
@@ -471,6 +473,27 @@ public final class NativeUi {
         }).start();
     }
 
+    private void loadThumbnail(ImageView view, String url) {
+        new Thread(() -> {
+            Bitmap bitmap = null;
+            try {
+                byte[] bytes = BridgeApi.getBytes(url);
+                bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            } catch (Exception ignored) {
+                // media not downloaded yet
+            }
+            final Bitmap image = bitmap;
+            if (image == null) {
+                return;
+            }
+            handler.post(() -> {
+                if (url.equals(view.getTag())) {
+                    view.setImageBitmap(image);
+                }
+            });
+        }).start();
+    }
+
     private void showMessageActions(Message message) {
         final String[] options = { "引用回复", "👍", "❤️", "😂", "😮" };
         String title = message.text == null || message.text.isEmpty() ? "[媒体]" : message.text;
@@ -513,6 +536,7 @@ public final class NativeUi {
         box.addView(toggle("幽灵模式", "不显示在线状态", "ghost"));
         box.addView(toggle("隐藏已读", "对方看不到已读勾", "hideTicks"));
         box.addView(toggle("隐藏输入状态", "不显示「正在输入」", "hideTyping"));
+        loadSettingsState();
 
         TextView version = new TextView(host);
         version.setText("版本与状态");
@@ -541,6 +565,13 @@ public final class NativeUi {
             handler.post(() -> details.setText(value));
         }).start();
 
+        Button logs = pill("诊断日志");
+        logs.setOnClickListener(v -> showLogsDialog());
+        LinearLayout.LayoutParams logsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        logsParams.topMargin = dp(16);
+        box.addView(logs, logsParams);
+
         Button back = pill("返回会话");
         back.setOnClickListener(v -> showChats());
         LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(
@@ -552,6 +583,61 @@ public final class NativeUi {
         content.removeAllViews();
         content.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void loadSettingsState() {
+        new Thread(() -> {
+            try {
+                JSONObject settings = BridgeApi.get("/api/settings").optJSONObject("settings");
+                handler.post(() -> {
+                    syncingToggles = true;
+                    setToggle("ghost", settings.optBoolean("ghost"));
+                    setToggle("hideTicks", settings.optBoolean("hideTicks"));
+                    setToggle("hideTyping", settings.optBoolean("hideTyping"));
+                    syncingToggles = false;
+                });
+            } catch (Exception ignored) {
+                // bridge not ready yet
+            }
+        }).start();
+    }
+
+    private void setToggle(String key, boolean value) {
+        Switch view = toggles.get(key);
+        if (view != null) {
+            view.setChecked(value);
+        }
+    }
+
+    private void showLogsDialog() {
+        final TextView body = new TextView(host);
+        body.setTextSize(11.5f);
+        body.setTextColor(TEXT);
+        body.setPadding(dp(16), dp(12), dp(16), dp(12));
+        body.setText("加载中…");
+        ScrollView scroll = new ScrollView(host);
+        scroll.addView(body);
+        new android.app.AlertDialog.Builder(host)
+                .setTitle("诊断日志")
+                .setView(scroll)
+                .setPositiveButton("关闭", null)
+                .show();
+        new Thread(() -> {
+            String text;
+            try {
+                JSONArray lines = BridgeApi.get("/api/logs").optJSONArray("lines");
+                StringBuilder builder = new StringBuilder();
+                int start = Math.max(0, lines.length() - 40);
+                for (int index = start; index < lines.length(); index += 1) {
+                    builder.append(lines.optString(index)).append('\n');
+                }
+                text = builder.toString();
+            } catch (Exception error) {
+                text = "读取失败：" + error.getMessage();
+            }
+            final String value = text;
+            handler.post(() -> body.setText(value));
+        }).start();
     }
 
     private View toggle(String label, String hint, String key) {
@@ -577,7 +663,13 @@ public final class NativeUi {
 
         Switch toggle = new Switch(host);
         row.addView(toggle);
-        toggle.setOnCheckedChangeListener((button, checked) -> postSetting(key, checked));
+        toggles.put(key, toggle);
+        toggle.setOnCheckedChangeListener((button, checked) -> {
+            if (syncingToggles) {
+                return;
+            }
+            postSetting(key, checked);
+        });
         return row;
     }
 
@@ -786,8 +878,19 @@ public final class NativeUi {
                     message.mine ? Color.parseColor("#5B3FD1") : Color.parseColor("#22222E"),
                     dp(18)));
 
+            if (!message.mediaUrl.isEmpty()) {
+                ImageView photo = new ImageView(host);
+                int side = dp(190);
+                photo.setLayoutParams(new LinearLayout.LayoutParams(side, side));
+                photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                photo.setTag(message.mediaUrl);
+                photo.setBackground(roundBg(Color.parseColor("#1B1B26"), dp(14)));
+                bubble.addView(photo);
+                loadThumbnail(photo, message.mediaUrl);
+            }
+
             String body = message.text.isEmpty()
-                    ? (message.mediaUrl.isEmpty() ? "[媒体]" : "[图片]")
+                    ? (message.mediaUrl.isEmpty() ? "[媒体]" : "")
                     : message.text;
             TextView text = new TextView(host);
             text.setText(body);

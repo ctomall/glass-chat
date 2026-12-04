@@ -365,6 +365,14 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                 }
                 return json_reply(stream, 200, json!({ "settings": settings }));
             }
+            let guard = shared.lock().unwrap();
+            let current = json!({
+                "ghost": guard.settings.ghost,
+                "hideTicks": guard.settings.hide_ticks,
+                "hideTyping": guard.settings.hide_typing,
+            });
+            drop(guard);
+            return json_reply(stream, 200, json!({ "settings": current }));
         }
         "/api/typing" => {
             if method == "POST" {

@@ -25,7 +25,7 @@ button{font:inherit;color:inherit}
 
 /* ---------------------------------------------------------------- stage */
 .stage{height:100dvh;display:grid;grid-template-columns:minmax(290px,360px) 1fr;gap:36px;padding:24px;max-width:1240px;margin:0 auto}
-.panel{display:flex;flex-direction:column;gap:22px;overflow-y:auto;padding:6px 6px 6px 2px;scrollbar-width:thin}
+.panel{display:flex;flex-direction:column;gap:16px;overflow-y:auto;padding:6px 6px 6px 2px;scrollbar-width:thin}
 .brand .eyebrow{margin:0;font-size:12px;letter-spacing:.24em;text-transform:uppercase;color:rgba(200,170,255,.8)}
 .brand h1{margin:8px 0 8px;font-size:28px;line-height:1.15;letter-spacing:-.02em;font-weight:700}
 .brand h1 small{display:block;font-size:14px;font-weight:500;letter-spacing:0;color:var(--muted);margin-top:6px}
@@ -205,9 +205,12 @@ input:focus,textarea:focus{border-color:rgba(180,150,255,.55);background:rgba(25
 .sysline{align-self:center;font-size:11.5px;color:rgba(245,245,250,.4);padding:3px 10px;margin:8px 0 2px;background:rgba(255,255,255,.06);border-radius:999px;border:1px solid rgba(255,255,255,.06)}
 .sysline.event{background:none;border:0;color:rgba(245,245,250,.38)}
 .bq{margin:0 -2px 5px;padding:6px 9px;border-radius:10px;background:rgba(0,0,0,.2);border-left:2.5px solid rgba(150,120,255,.85);display:flex;flex-direction:column;gap:1px}
-.bubble.me .bq{background:rgba(255,255,255,.16)}
+.bubble.me .bq{background:rgba(0,0,0,.22)}
 .bq-name{font-size:12px;font-weight:600;color:rgba(210,185,255,.95)}
 .bq-text{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+.bubble.me .bq-name{color:#fff}
+.bubble.me .bq-text{color:rgba(255,255,255,.8)}
+input:focus-visible,textarea:focus-visible{outline:none}
 .mention{color:#c9b4ff;font-weight:600}
 .bubble.deleted{font-style:italic;color:var(--muted);background:rgba(255,255,255,.05);border-style:dashed}
 .kept{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:10px;font-style:normal;color:rgba(150,240,190,.95);background:rgba(87,217,139,.16);border:1px solid rgba(87,217,139,.3)}
@@ -272,7 +275,7 @@ input:focus,textarea:focus{border-color:rgba(180,150,255,.55);background:rgba(25
 /* ---------------------------------------------------------------- sheets / menu / dialog */
 .sheet{position:absolute;inset:0;z-index:70;display:flex;align-items:flex-end}
 .sheet-backdrop{position:absolute;inset:0;background:rgba(5,5,10,.55);backdrop-filter:blur(8px);opacity:0;transition:opacity .28s ease}
-.sheet-card{position:relative;width:calc(100% - 20px);margin:0 10px 18px;border-radius:26px;padding:10px 16px 16px;display:flex;flex-direction:column;max-height:76%;overflow-y:auto;transform:translateY(104%);transition:transform .42s var(--move);scrollbar-width:none}
+.sheet-card{position:relative;width:calc(100% - 20px);margin:0 10px 18px;border-radius:26px;padding:10px 16px 16px;display:flex;flex-direction:column;max-height:84%;overflow-y:auto;transform:translateY(104%);transition:transform .42s var(--move);scrollbar-width:none}
 .sheet-card::-webkit-scrollbar{display:none}
 .sheet.is-open .sheet-backdrop{opacity:1}
 .sheet.is-open .sheet-card{transform:none}
@@ -344,9 +347,9 @@ button.member-row:hover{background:rgba(255,255,255,.06)}
 .tbtn{font-size:14px;font-weight:600;color:#d9c7ff;background:none;border:0;padding:10px 14px;border-radius:999px;cursor:pointer}
 .tbtn:hover{background:rgba(124,92,255,.16)}
 .tbtn.danger{color:#ff9c9c}
-.toast{position:absolute;left:50%;bottom:78px;transform:translateX(-50%);z-index:96;max-width:84%;padding:11px 16px;border-radius:16px;font-size:13px;color:#fff;background:rgba(30,20,45,.92);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(18px);box-shadow:0 18px 40px -20px rgba(0,0,0,.9);animation:toastIn .28s var(--move) both}
+.toast{position:absolute;left:50%;bottom:116px;transform:translateX(-50%);z-index:96;max-width:84%;padding:11px 16px;border-radius:16px;font-size:13px;color:#fff;background:rgba(30,20,45,.92);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(18px);box-shadow:0 18px 40px -20px rgba(0,0,0,.9);animation:toastIn .28s var(--move) both}
 @keyframes toastIn{from{opacity:0;transform:translate(-50%,12px)}}
-.headsup{position:absolute;left:10px;right:10px;top:40px;z-index:97;padding:10px 12px;display:flex;gap:10px;align-items:center;border-radius:22px;transform:translateY(-150%);transition:transform .42s var(--move);cursor:pointer}
+.headsup{position:absolute;left:10px;right:10px;top:42px;z-index:97;padding:10px 12px;display:flex;gap:10px;align-items:center;border-radius:22px;transform:translateY(-150%);transition:transform .42s var(--move);cursor:pointer;background:rgba(30,28,42,.96);border:1px solid rgba(255,255,255,.14);box-shadow:0 16px 40px -14px rgba(0,0,0,.9)}
 .headsup.show{transform:none}
 .headsup-ic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:linear-gradient(135deg,var(--accent-a),var(--accent-b));color:#fff;flex:none}
 .headsup-ic .i{width:17px;height:17px}
@@ -583,7 +586,7 @@ button.member-row:hover{background:rgba(255,255,255,.06)}
     <div class="glass ctx" id="ctx" hidden></div>
     <div class="dlg" id="dlg" hidden></div>
     <div class="toast" id="toast" hidden></div>
-    <div class="headsup glass" id="headsup" hidden><span class="headsup-ic"><svg class="i"><use href="#i-spark"/></svg></span><div class="grow" style="display:flex;flex-direction:column"><b id="hs-name"></b><span id="hs-text"></span></div><span class="muted small" id="hs-time"></span></div>
+    <div class="headsup" id="headsup" hidden><span class="headsup-ic"><svg class="i"><use href="#i-spark"/></svg></span><div class="grow" style="display:flex;flex-direction:column"><b id="hs-name"></b><span id="hs-text"></span></div><span class="muted small" id="hs-time"></span></div>
     <div class="lightbox" id="lightbox" hidden></div>
     <div class="navpill"></div>
   </div>
@@ -669,7 +672,7 @@ function lineOf(m) {
 function seed() {
   mid = 0; chats = []; msgs = {}; unread = {}; S.quote = null; S.recording = false; S.empty = false
   const ago = (min) => now() - min * MIN
-  Object.values(people).filter((p) => !p.hidden).forEach((p) => { chats.push({ jid: p.jid, name: p.name, group: !!p.group, online: !!p.online, typing: false, key: Object.keys(people).find((k) => people[k] === p) }) })
+  Object.values(people).filter((p) => !p.hidden && p !== people.me).forEach((p) => { chats.push({ jid: p.jid, name: p.name, group: !!p.group, online: !!p.online, typing: false, key: Object.keys(people).find((k) => people[k] === p) }) })
   const add = (k, sender, text, min, extra) => { (msgs[people[k].jid] ||= []).push(mk(people[k].jid, sender, text, ago(min), extra)) }
   add('a', 'a', '周五的票买好了', 215, { reactions: { '👍': ['me'] } })
   add('a', 'me', '几点场？', 208)
@@ -1129,7 +1132,7 @@ function openMenu(m, el) {
   closeSheets(); anchorEl = el
   const ctx = $('#ctx'), mine = m.reactions || {}
   ctx.hidden = false; $('#ctx-veil').hidden = false
-  ctx.innerHTML = `<div class="ctx-reactions">${QUICK.map((e) => `<button data-react="${e}" class="${mine[e]?.includes('me') ? 'on' : ''}" aria-label="回应 ${e}">${e}</button>`).join('')}<button class="add" data-more="1" aria-label="更多表情">${icon('emoji')}</button></div><button class="ctx-item" data-mact="quote">${icon('reply')}引用回复</button><button class="ctx-item" data-mact="copy">${icon('copy')}复制文本</button><button class="ctx-item" data-mact="forward">${icon('forward')}转发</button><button class="ctx-item" data-mact="info">${icon('info')}查看详情</button>`
+  ctx.innerHTML = `<div class="ctx-reactions">${QUICK.map((e) => `<button data-react="${e}" class="${mine[e]?.includes('me') ? 'on' : ''}" aria-label="回应 ${e}">${e}</button>`).join('')}<button class="add" data-more="1" aria-label="更多表情" title="更多表情">${icon('plus')}</button></div><button class="ctx-item" data-mact="quote">${icon('reply')}引用回复</button><button class="ctx-item" data-mact="copy">${icon('copy')}复制文本</button><button class="ctx-item" data-mact="forward">${icon('forward')}转发</button><button class="ctx-item" data-mact="info">${icon('info')}查看详情</button>`
   const dr = device.getBoundingClientRect(), br = el.getBoundingClientRect(), mw = ctx.offsetWidth, mh = ctx.offsetHeight
   let x = el.classList.contains('me') ? br.right - dr.left - mw - 4 : br.left - dr.left - 14
   x = clamp(x, 8, dr.width - mw - 8)

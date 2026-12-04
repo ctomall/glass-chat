@@ -61,6 +61,7 @@ public final class NativeUi {
     private TextView pairState;
     private TextView pairNet;
     private TextView pairStore;
+    private Message pendingQuote;
 
     public NativeUi(Activity host) {
         this.host = host;
@@ -373,6 +374,12 @@ public final class NativeUi {
         messages.setBackgroundColor(BG);
         MessageAdapter adapter = new MessageAdapter(new ArrayList<>());
         messages.setAdapter(adapter);
+        messages.setOnItemLongClickListener((parent, view, position, id) -> {
+            if (position < adapter.rows.size()) {
+                showMessageActions(adapter.rows.get(position));
+            }
+            return true;
+        });
         box.addView(messages, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -407,12 +414,22 @@ public final class NativeUi {
             String text = input.getText().toString().trim();
             if (text.isEmpty()) return;
             input.setText("");
+            final Message quoted = pendingQuote;
+            pendingQuote = null;
             new Thread(() -> {
                 try {
                     JSONObject body = new JSONObject();
-                    body.put("to", jid);
+                    body.put("chat", jid);
                     body.put("text", text);
-                    BridgeApi.post("/api/send", body);
+                    if (quoted != null) {
+                        body.put("quotedId", quoted.id);
+                        body.put("quotedText", quoted.text);
+                        body.put("quotedSender", quoted.from);
+                        BridgeApi.post("/api/quote", body);
+                    } else {
+                        body.put("to", jid);
+                        BridgeApi.post("/api/send", body);
+                    }
                 } catch (Exception error) {
                     handler.post(() -> Toast.makeText(host, "发送失败：" + error.getMessage(), Toast.LENGTH_SHORT).show());
                 }
@@ -433,6 +450,8 @@ public final class NativeUi {
                         JSONObject message = messages.optJSONObject(index);
                         if (message == null) continue;
                         rows.add(new Message(
+                                message.optString("id", ""),
+                                message.optString("from", ""),
                                 message.optString("text", ""),
                                 message.optBoolean("fromMe"),
                                 message.optLong("ts"),
@@ -450,6 +469,34 @@ public final class NativeUi {
                 adapter.notifyDataSetChanged();
             });
         }).start();
+    }
+
+    private void showMessageActions(Message message) {
+        final String[] options = { "引用回复", "👍", "❤️", "😂", "😮" };
+        String title = message.text == null || message.text.isEmpty() ? "[媒体]" : message.text;
+        new android.app.AlertDialog.Builder(host)
+                .setTitle(title)
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) {
+                        pendingQuote = message;
+                        Toast.makeText(host, "已引用，输入内容后发送", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    final String emoji = options[which];
+                    new Thread(() -> {
+                        try {
+                            JSONObject body = new JSONObject();
+                            body.put("chat", activeChat);
+                            body.put("id", message.id);
+                            body.put("emoji", emoji);
+                            body.put("sender", message.from);
+                            BridgeApi.post("/api/react", body);
+                        } catch (Exception ignored) {
+                            // reaction is best effort
+                        }
+                    }).start();
+                })
+                .show();
     }
 
     /* ----------------------------------------------------------- settings */
@@ -612,13 +659,17 @@ public final class NativeUi {
     }
 
     private static final class Message {
+        final String id;
+        final String from;
         final String text;
         final boolean mine;
         final long at;
         final String mediaUrl;
         final String status;
 
-        Message(String text, boolean mine, long at, String mediaUrl, String status) {
+        Message(String id, String from, String text, boolean mine, long at, String mediaUrl, String status) {
+            this.id = id;
+            this.from = from;
             this.text = text;
             this.mine = mine;
             this.at = at;

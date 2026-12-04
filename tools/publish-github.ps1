@@ -84,6 +84,13 @@ $manifest = [ordered]@{
 $manifestPath = Join-Path $root 'update.json'
 [IO.File]::WriteAllText($manifestPath, $manifest, (New-Object System.Text.UTF8Encoding($false)))
 
+# Also ship the manifest as a release asset: raw.githubusercontent caches the
+# branch ref for minutes and `releases/latest/download` has no such problem,
+# which is what the app should point at.
+& $ghExe release upload $Tag $manifestPath --repo $Repo --clobber
+if ($LASTEXITCODE -ne 0) { Fail 'manifest asset upload failed' }
+Write-Host 'uploaded update.json release asset'
+
 Push-Location $root
 try {
     & git add update.json
@@ -101,12 +108,12 @@ try {
 }
 
 # ---------------------------------------------------------------- summary
-$raw = "https://raw.githubusercontent.com/$Repo/$Branch/update.json"
+$raw = "https://github.com/$Repo/releases/latest/download/update.json"
 Write-Host ''
 Write-Host "release : https://github.com/$Repo/releases/tag/$Tag"
 Write-Host "manifest: $raw"
 Write-Host "apk     : $apkUrl"
 Write-Host ''
 Write-Host "apps already on GitHub OTA pick this up on next launch."
-Write-Host "to bake the source into a fresh build:"
+Write-Host "point the app at: $raw"; Write-Host "to bake the source into a fresh build:"
 Write-Host "  cd android; .\build.ps1 -VersionCode $($versionCode + 1) -VersionName <next> -UpdateUrl $raw"

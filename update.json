@@ -1,9 +1,9 @@
 {
-    "versionCode":  37,
-    "versionName":  "0.19.2",
+    "versionCode":  38,
+    "versionName":  "0.20.0",
     "size":  8692666,
-    "sha256":  "fe4569343daeb1e656bbcac47bff27666b8208497793afaa1939f1d00dead443",
-    "apkUrl":  "https://github.com/ctomall/glass-chat/releases/download/v0.19.2/GlassChat.apk",
-    "notes":  "fix collapsed panels, voice notes, reset session",
-    "publishedAt":  "2026-12-04T11:51:54.0075452+08:00"
+    "sha256":  "bef74f820b08219aff1815d997921e427cc149c7888b8e360322460b8e384eb0",
+    "apkUrl":  "https://github.com/ctomall/glass-chat/releases/download/v0.20.0/GlassChat.apk",
+    "notes":  "video sending + audio/video inbound",
+    "publishedAt":  "2026-12-04T12:03:43.0676987+08:00"
 }

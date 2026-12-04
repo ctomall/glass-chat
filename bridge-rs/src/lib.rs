@@ -81,12 +81,19 @@ pub(crate) struct ChatEntry {
     pub ts: u64,
 }
 
+pub(crate) struct Settings {
+    pub ghost: bool,
+    pub hide_ticks: bool,
+    pub hide_typing: bool,
+}
+
 pub(crate) struct BridgeState {
     status: String,
     qr: Option<String>,
     net: String,
     messages: Vec<Msg>,
     pub chats: Vec<ChatEntry>,
+    pub settings: Settings,
 }
 
 static STATE: OnceLock<Arc<Mutex<BridgeState>>> = OnceLock::new();
@@ -102,6 +109,16 @@ pub(crate) fn state() -> Arc<Mutex<BridgeState>> {
                 net: "probing".to_string(),
                 messages: Vec::new(),
                 chats: Vec::new(),
+
+                settings: Settings {
+
+                    ghost: false,
+
+                    hide_ticks: false,
+
+                    hide_typing: false,
+
+                },
             }))
         })
         .clone()
@@ -226,6 +243,57 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                     Err(_) => json_reply(stream, 400, json!({ "error": "qr encode failed" })),
                 },
                 None => json_reply(stream, 409, json!({ "error": "no qr" })),
+            }
+        }
+        "/api/settings" => {
+            if method == "POST" {
+                let body_start = text.find("\r\n\r\n").map(|i| i + 4).unwrap_or(text.len());
+                let parsed: Value = serde_json::from_str(&text[body_start..]).unwrap_or(json!({}));
+                let mut guard = shared.lock().unwrap();
+                if let Some(value) = parsed.get("ghost").and_then(|v| v.as_bool()) {
+                    guard.settings.ghost = value;
+                }
+                if let Some(value) = parsed.get("hideTicks").and_then(|v| v.as_bool()) {
+                    guard.settings.hide_ticks = value;
+                }
+                if let Some(value) = parsed.get("hideTyping").and_then(|v| v.as_bool()) {
+                    guard.settings.hide_typing = value;
+                }
+                let ghost = guard.settings.ghost;
+                let settings = json!({
+                    "ghost": guard.settings.ghost,
+                    "hideTicks": guard.settings.hide_ticks,
+                    "hideTyping": guard.settings.hide_typing,
+                });
+                drop(guard);
+                if let (Some(handle), true) = (RUNTIME.get(), ghost) {
+                    if let Some(client) = client_slot().lock().unwrap().clone() {
+                        handle.spawn(async move {
+                            let _ = client.presence().set_unavailable().await;
+                        });
+                    }
+                }
+                return json_reply(stream, 200, json!({ "settings": settings }));
+            }
+        }
+        "/api/typing" => {
+            if method == "POST" {
+                let body_start = text.find("\r\n\r\n").map(|i| i + 4).unwrap_or(text.len());
+                let parsed: Value = serde_json::from_str(&text[body_start..]).unwrap_or(json!({}));
+                let chat = parsed.get("chat").and_then(|v| v.as_str()).unwrap_or("");
+                let allowed = !shared.lock().unwrap().settings.hide_typing;
+                if allowed && !chat.is_empty() {
+                    if let Some(handle) = RUNTIME.get() {
+                        if let Some(client) = client_slot().lock().unwrap().clone() {
+                            if let Ok(jid) = chat.parse::<Jid>() {
+                                handle.spawn(async move {
+                                    let _ = client.chatstate().send_composing(&jid).await;
+                                });
+                            }
+                        }
+                    }
+                }
+                return json_reply(stream, 200, json!({ "ok": true }));
             }
         }
         "/api/logs" => {

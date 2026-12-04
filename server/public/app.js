@@ -235,6 +235,7 @@ async function boot() {
   }
 
   connectWs()
+  syncSettings()
   setInterval(poll, 3000)
   setInterval(() => {
     if (state.session?.hasQr && state.screen === 'pair') {
@@ -616,6 +617,7 @@ $('composer').addEventListener('submit', sendMessage)
 $('input').addEventListener('input', () => {
   autoGrow()
   saveDraft(state.activeChat, $('input').value)
+  notifyTyping(state.activeChat, $('input').value.trim().length > 0)
 })
 $('input').addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && !event.shiftKey && window.matchMedia('(pointer: fine)').matches) {
@@ -783,6 +785,33 @@ function applySettings() {
 
 function saveSettings() {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+  syncSettings()
+}
+
+// Push privacy switches to the bridge (only meaningful in embedded mode).
+async function syncSettings() {
+  if (!isLocal) return
+  try {
+    await api('/api/settings', {
+      method: 'POST',
+      body: JSON.stringify({
+        ghost: Boolean(settings.ghost),
+        hideTicks: Boolean(settings.hideTicks),
+        hideTyping: Boolean(settings.hideTyping),
+      }),
+    })
+  } catch {
+    // Bridge may not be up yet; the next toggle or reload retries.
+  }
+}
+
+let typingTimer
+function notifyTyping(chat, hasText) {
+  if (!isLocal || !chat || !hasText) return
+  clearTimeout(typingTimer)
+  typingTimer = setTimeout(() => {
+    api('/api/typing', { method: 'POST', body: JSON.stringify({ chat }) }).catch(() => {})
+  }, 700)
 }
 
 function openSettings() {

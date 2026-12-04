@@ -286,6 +286,10 @@ pub fn run(dir: String, port: u16) {
                 let connected_state = connected_state.clone();
                 async move {
                     log::info!("connection open");
+                    let ghost = connected_state.lock().unwrap().settings.ghost;
+                    if ghost {
+                        let _ = client.presence().set_unavailable().await;
+                    }
                     *crate::client_slot().lock().unwrap() = Some(client);
                     let mut guard = connected_state.lock().unwrap();
                     guard.status = "open".to_string();
@@ -299,25 +303,49 @@ pub fn run(dir: String, port: u16) {
                     if text.is_empty() {
                         return;
                     }
-                    let chat = ctx.info.source.sender.to_string();
+                    let chat = ctx.info.source.chat.to_string();
                     let from_me = ctx.info.source.is_from_me;
-                    let mut guard = message_state.lock().unwrap();
-                    let next_id = format!("local-{}", guard.messages.len() + 1);
-                    guard.messages.push(crate::Msg {
-                        id: next_id,
-                        chat: chat.clone(),
-                        from: chat,
-                        from_me,
-                        status: if from_me { "pending".to_string() } else { String::new() },
-                        text: text.to_string(),
-                        ts: std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_secs())
-                            .unwrap_or(0),
-                        name: None,
-                    });
-                    if guard.messages.len() > 500 {
-                        guard.messages.remove(0);
+                    let message_id = ctx.info.id.to_string();
+                    let raw_name = ctx.info.push_name.to_string();
+                    let name = if raw_name.is_empty() { None } else { Some(raw_name) };
+
+                    // Scope the mutex guard in its own block: a guard held across
+                    // an await would make the handler future non-Send.
+                    let hide_ticks = {
+                        let mut guard = message_state.lock().unwrap();
+                        if guard.messages.iter().any(|m| m.id == message_id) {
+                            return;
+                        }
+                        guard.messages.push(crate::Msg {
+                            id: message_id.clone(),
+                            chat: chat.clone(),
+                            from: ctx.info.source.sender.to_string(),
+                            from_me,
+                            status: if from_me { "pending".to_string() } else { String::new() },
+                            text: text.to_string(),
+                            ts: std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_secs())
+                                .unwrap_or(0),
+                            name,
+                        });
+                        if guard.messages.len() > 500 {
+                            guard.messages.remove(0);
+                        }
+                        guard.settings.hide_ticks
+                    };
+
+                    // Read receipts (and therefore the other side's blue ticks)
+                    // are user-visible: honour the privacy switch.
+                    if !from_me && !hide_ticks {
+                        let client = crate::client_slot().lock().unwrap().clone();
+                        if let Some(client) = client {
+                            let chat_jid = ctx.info.source.chat.clone();
+                            let sender_jid = ctx.info.source.sender.clone();
+                            let _ = client
+                                .mark_as_read(&chat_jid, Some(&sender_jid), &[message_id.as_str()])
+                                .await;
+                        }
                     }
                 }
             })

@@ -75,11 +75,18 @@ pub(crate) struct Msg {
     name: Option<String>,
 }
 
+pub(crate) struct ChatEntry {
+    pub jid: String,
+    pub name: Option<String>,
+    pub ts: u64,
+}
+
 pub(crate) struct BridgeState {
     status: String,
     qr: Option<String>,
     net: String,
     messages: Vec<Msg>,
+    pub chats: Vec<ChatEntry>,
 }
 
 static STATE: OnceLock<Arc<Mutex<BridgeState>>> = OnceLock::new();
@@ -94,6 +101,7 @@ pub(crate) fn state() -> Arc<Mutex<BridgeState>> {
                 qr: None,
                 net: "probing".to_string(),
                 messages: Vec::new(),
+                chats: Vec::new(),
             }))
         })
         .clone()
@@ -227,6 +235,24 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
             let snapshot = shared.lock().unwrap();
             let mut chats: Vec<Value> = Vec::new();
             let mut seen: Vec<String> = Vec::new();
+
+            // History-sync entries first: they carry real contact/group names.
+            for chat in &snapshot.chats {
+                if seen.contains(&chat.jid) {
+                    continue;
+                }
+                seen.push(chat.jid.clone());
+                let last = snapshot.messages.iter().rev().find(|m| m.chat == chat.jid);
+                chats.push(json!({
+                    "jid": chat.jid,
+                    "name": chat.name,
+                    "lastAt": last.map(|m| m.ts * 1000).unwrap_or(0),
+                    "lastText": last.map(|m| m.text.clone()).unwrap_or_default(),
+                    "count": snapshot.messages.iter().filter(|m| m.chat == chat.jid).count(),
+                }));
+            }
+
+            // Anything that only exists through live messages.
             for message in snapshot.messages.iter().rev() {
                 if seen.contains(&message.chat) {
                     continue;

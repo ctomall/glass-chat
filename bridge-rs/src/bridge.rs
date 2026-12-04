@@ -20,6 +20,7 @@ use whatsapp_rust::transport::{RacingTransportFactory, TokioTcpTransportFactory,
 use whatsapp_rust::wacore::companion_reg::CompanionQrPlatform;
 use whatsapp_rust::wacore::handshake::WA_CERT_PUB_KEY;
 use whatsapp_rust::wacore::libsignal::protocol::KeyPair;
+use whatsapp_rust::types::events::{Event, EventKind};
 use whatsapp_rust::wacore::proto_helpers::MessageExt;
 use whatsapp_rust::wacore::store::traits::DeviceStore;
 use whatsapp_rust::wacore::store::{Device as CoreDevice, MobileDeviceKeys};
@@ -315,6 +316,34 @@ pub fn run(dir: String, port: u16) {
                     });
                     if guard.messages.len() > 500 {
                         guard.messages.remove(0);
+                    }
+                }
+            })
+            .on_event_for(&[EventKind::HistorySync], {
+                let history_state = shared.clone();
+                move |event, _client| {
+                    let history_state = history_state.clone();
+                    async move {
+                        let Event::HistorySync(lazy) = &*event else { return };
+                        let Some(history) = lazy.get() else { return };
+                        let mut guard = history_state.lock().unwrap();
+                        let mut added = 0usize;
+                        for convo in &history.conversations {
+                            let jid = convo.id.clone();
+                            if jid.is_empty() { continue; }
+                            let name = convo
+                                .name
+                                .clone()
+                                .filter(|s| !s.is_empty())
+                                .or_else(|| convo.display_name.clone().filter(|s| !s.is_empty()));
+                            if let Some(existing) = guard.chats.iter_mut().find(|c| c.jid == jid) {
+                                if existing.name.is_none() { existing.name = name; }
+                            } else {
+                                guard.chats.push(crate::ChatEntry { jid, name, ts: 0 });
+                                added += 1;
+                            }
+                        }
+                        log::info!("history sync: +{added} chats (total {})", guard.chats.len());
                     }
                 }
             })

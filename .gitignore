@@ -11,3 +11,9 @@ android/jniLibs/
 server/public/glass-chat.apk
 server/public/update.json
 bridge-rs/target/
+glass-native/app/build/
+glass-native/.gradle/
+glass-native/build/
+glass-native/keystore/*.jks
+glass-native/local.properties
+android/assets/

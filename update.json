@@ -1,9 +1,9 @@
 {
-    "versionCode":  23,
-    "versionName":  "0.9.1",
-    "size":  8479674,
-    "sha256":  "71b56e854df7c27de656958b17e1a87fdfe018b251027ce9df8c8aff290dabe3",
-    "apkUrl":  "https://github.com/ctomall/glass-chat/releases/download/v0.9.1/GlassChat.apk",
-    "notes":  "foreground service keeps the bridge alive",
-    "publishedAt":  "2026-12-04T09:16:56.1461071+08:00"
+    "versionCode":  24,
+    "versionName":  "0.10.0",
+    "size":  8496058,
+    "sha256":  "d48c8099fcc5876b0304b3c5565b80b5b0d010592012b9f6f0b1a01fb89bfa9b",
+    "apkUrl":  "https://github.com/ctomall/glass-chat/releases/download/v0.10.0/GlassChat.apk",
+    "notes":  "history sync chats + contact names",
+    "publishedAt":  "2026-12-04T09:30:20.5039616+08:00"
 }

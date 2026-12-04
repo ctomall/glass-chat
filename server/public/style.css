@@ -813,6 +813,47 @@ textarea:focus {
   text-underline-offset: 3px;
 }
 
+.group-members {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 46vh;
+  overflow-y: auto;
+  margin-top: 6px;
+}
+
+.member-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.member-name {
+  flex: 1;
+  font-size: 13.5px;
+}
+
+.small-avatar {
+  width: 28px;
+  height: 28px;
+  font-size: 12px;
+}
+
+.mention-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 12px 8px;
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.mention-chip {
+  font-size: 12px;
+}
+
 .voice-hint {
   margin: 0 12px 8px;
   padding: 6px 12px;

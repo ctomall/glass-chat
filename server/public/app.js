@@ -750,6 +750,45 @@ function voiceToggle() {
   toast(result && result.startsWith('sent') ? '语音已发送' : `发送失败：${result}`)
 }
 
+let mentionCache = { chat: '', list: [] }
+
+async function showMentions(chat) {
+  const bar = $('mention-bar')
+  if (!chat.endsWith('@g.us')) {
+    bar.hidden = true
+    return
+  }
+  if (mentionCache.chat !== chat) {
+    try {
+      const data = await api(`/api/group?jid=${encodeURIComponent(chat)}`)
+      mentionCache = { chat, list: data.ok ? data.participants || [] : [] }
+    } catch {
+      mentionCache = { chat, list: [] }
+    }
+  }
+  if (!mentionCache.list.length) {
+    bar.hidden = true
+    return
+  }
+  bar.innerHTML = mentionCache.list
+    .slice(0, 30)
+    .map((member) => {
+      const number = member.phone ? member.phone.split('@')[0] : member.jid.split('@')[0]
+      return `<button class="chip mention-chip" type="button" data-number="${esc(number)}">${esc(number)}</button>`
+    })
+    .join('')
+  bar.hidden = false
+}
+
+$('mention-bar').addEventListener('click', (event) => {
+  const button = event.target.closest('.mention-chip')
+  if (!button) return
+  const input = $('input')
+  input.value = `${input.value.replace(/@$/, '')}@${button.dataset.number} `
+  $('mention-bar').hidden = true
+  input.focus()
+})
+
 $('voice-btn').addEventListener('click', voiceToggle)
 
 $('composer').addEventListener('submit', sendMessage)
@@ -757,6 +796,11 @@ $('input').addEventListener('input', () => {
   autoGrow()
   saveDraft(state.activeChat, $('input').value)
   notifyTyping(state.activeChat, $('input').value.trim().length > 0)
+  if ($('input').value.endsWith('@')) {
+    showMentions(state.activeChat)
+  } else {
+    $('mention-bar').hidden = true
+  }
 })
 $('input').addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && !event.shiftKey && window.matchMedia('(pointer: fine)').matches) {
@@ -767,6 +811,49 @@ $('input').addEventListener('keydown', (event) => {
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) poll()
+})
+
+/* ---------------------------------------------------------------- groups */
+
+async function openGroupInfo(jid) {
+  $('group-sheet').hidden = false
+  $('group-title').textContent = '加载中…'
+  $('group-desc').textContent = ''
+  $('group-members').innerHTML = ''
+  try {
+    const data = await api(`/api/group?jid=${encodeURIComponent(jid)}`)
+    if (!data.ok) {
+      $('group-title').textContent = jid.endsWith('@g.us') ? '群信息不可用' : '联系人'
+      $('group-desc').textContent = data.error || ''
+      return
+    }
+    $('group-title').textContent = data.subject || '群聊'
+    $('group-desc').textContent = data.description || ''
+    const rows = (data.participants || []).map((member) => {
+      const number = member.phone ? member.phone.split('@')[0] : member.jid.split('@')[0]
+      const admin = /Admin/i.test(member.role || '') ? '管理员' : ''
+      return `<div class="member-row">
+        <span class="avatar small-avatar" style="${avatarStyle(member.jid)}">${esc(initials(number))}</span>
+        <span class="member-name">${esc(number)}</span>
+        <span class="muted small">${esc(admin)}</span>
+      </div>`
+    })
+    $('group-members').innerHTML = rows.join('') || '<p class="muted small">暂无成员</p>'
+  } catch (error) {
+    $('group-title').textContent = '加载失败'
+    $('group-desc').textContent = error.message
+  }
+}
+
+$('group-close').addEventListener('click', () => {
+  $('group-sheet').hidden = true
+})
+$('group-backdrop').addEventListener('click', () => {
+  $('group-sheet').hidden = true
+})
+$('chat-head').addEventListener('click', () => {
+  if (!state.activeChat) return
+  openGroupInfo(state.activeChat)
 })
 
 /* ------------------------------------------------------- message actions */

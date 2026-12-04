@@ -479,6 +479,40 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                 return json_reply(stream, 200, json!({ "ok": true }));
             }
         }
+        "/api/group" => {
+            let jid_text = query_param(path, "jid").unwrap_or_default();
+            let client = client_slot().lock().unwrap().clone();
+            let mut body = json!({ "ok": false, "error": "not connected" });
+            if let (Some(client), Some(handle), Ok(jid)) =
+                (client, RUNTIME.get(), jid_text.parse::<Jid>())
+            {
+                match handle.block_on(async move { client.groups().fetch_metadata(&jid).await }) {
+                    Ok(metadata) => {
+                        let participants: Vec<Value> = metadata
+                            .participants
+                            .iter()
+                            .map(|member| {
+                                json!({
+                                    "jid": member.jid.to_string(),
+                                    "phone": member.phone_number.as_ref().map(|j| j.to_string()),
+                                    "username": member.username.as_ref().map(|u| u.to_string()),
+                                    "role": format!("{:?}", member.participant_type),
+                                })
+                            })
+                            .collect();
+                        body = json!({
+                            "ok": true,
+                            "jid": metadata.id.to_string(),
+                            "subject": metadata.subject,
+                            "description": metadata.description,
+                            "participants": participants,
+                        });
+                    }
+                    Err(error) => body = json!({ "ok": false, "error": format!("{error:?}") }),
+                }
+            }
+            json_reply(stream, 200, body)
+        }
         "/api/react" => {
             if method == "POST" {
                 let body_start = text.find("\r\n\r\n").map(|i| i + 4).unwrap_or(text.len());

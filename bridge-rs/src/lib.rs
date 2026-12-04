@@ -276,7 +276,7 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                         "status": snapshot.status,
                         "hasQr": snapshot.qr.is_some(),
                         "storeBytes": std::fs::metadata(format!("{}/wa_mobile.db", snapshot.data_dir)).map(|m| m.len()).unwrap_or(0),
-                        "linked": std::fs::metadata(format!("{}/wa_mobile.db", snapshot.data_dir)).map(|m| m.len() > 0).unwrap_or(false),
+                        "linked": std::path::Path::new(&format!("{}/linked", snapshot.data_dir)).exists(),
                         "net": snapshot.net,
                         "me": Value::Null,
                     },

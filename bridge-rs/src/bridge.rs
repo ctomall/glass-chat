@@ -225,10 +225,26 @@ pub fn run(dir: String, port: u16) {
     runtime.block_on(async move {
         tokio::spawn(probe_network(shared.clone()));
 
+        let dir_for_marker = dir.clone();
+        let marker_connected = dir_for_marker.clone();
+        let marker_logout = dir_for_marker.clone();
         let clock: Arc<dyn Clock> = Arc::new(GlobalClock);
         let db_url = format!("{dir}/wa_mobile.db");
-    let existing_store = std::fs::metadata(&db_url).map(|m| m.len()).unwrap_or(0);
-    log::info!("session store: {existing_store} bytes at {db_url}");
+        // A store only counts as a real login when the `linked` marker exists;
+        // the marker is written on the first successful connection. Without it
+        // the database is a half-paired leftover that would make the client
+        // spin forever in "reconnecting" instead of showing a fresh QR.
+        let linked_marker = format!("{dir}/linked");
+        let has_db = std::path::Path::new(&db_url).exists();
+        let linked = std::path::Path::new(&linked_marker).exists();
+        if has_db && !linked {
+            log::warn!("discarding unpaired session store (no linked marker)");
+            let _ = std::fs::remove_file(&db_url);
+            let _ = std::fs::remove_file(format!("{db_url}-wal"));
+            let _ = std::fs::remove_file(format!("{db_url}-shm"));
+        }
+        let existing_store = std::fs::metadata(&db_url).map(|m| m.len()).unwrap_or(0);
+        log::info!("session store: {existing_store} bytes at {db_url} (linked={linked})");
         let db = match SqliteDatabase::open(
             &db_url,
             SqliteDatabaseConfig::default().with_read_pool_size(1),
@@ -287,8 +303,10 @@ pub fn run(dir: String, port: u16) {
             })
             .on_connected(move |client| {
                 let connected_state = connected_state.clone();
+                let marker_path = format!("{marker_connected}/linked");
                 async move {
                     log::info!("connection open");
+                    let _ = std::fs::write(&marker_path, b"1");
                     let ghost = connected_state.lock().unwrap().settings.ghost;
                     if ghost {
                         let _ = client.presence().set_unavailable().await;
@@ -527,8 +545,12 @@ pub fn run(dir: String, port: u16) {
                     }
                 }
             })
-            .on_logged_out(move |_info| async move {
-                log::warn!("logged out");
+            .on_logged_out(move |_info| {
+                let marker_path = format!("{marker_logout}/linked");
+                async move {
+                    log::warn!("logged out");
+                    let _ = std::fs::remove_file(&marker_path);
+                }
             })
             .build()
             .await;

@@ -208,6 +208,7 @@ public class MainActivity extends Activity {
         android.util.Log.i("GlassChat", "native bridge: " + WaNative.version());
 
         if (WaNative.isLoaded()) {
+            unpackWebAssets();
             requestNotificationPermission();
             BridgeService.start(this);
             handler.postDelayed(new Runnable() {
@@ -328,6 +329,39 @@ public class MainActivity extends Activity {
 
     private void hidePanel() {
         panel.setVisibility(View.GONE);
+    }
+
+    private void unpackWebAssets() {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        int currentVersion = Updater.currentVersionCode(this);
+        if (prefs.getInt("web_assets_version", -1) == currentVersion) {
+            return;
+        }
+        java.io.File target = new java.io.File(getFilesDir(), "web");
+        if (!target.exists() && !target.mkdirs()) {
+            return;
+        }
+        try {
+            String[] names = getAssets().list("web");
+            if (names == null || names.length == 0) {
+                return;
+            }
+            for (String name : names) {
+                java.io.File out = new java.io.File(target, name);
+                try (java.io.InputStream input = getAssets().open("web/" + name);
+                     java.io.OutputStream output = new java.io.FileOutputStream(out)) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = input.read(buffer)) > 0) {
+                        output.write(buffer, 0, read);
+                    }
+                }
+            }
+            prefs.edit().putInt("web_assets_version", currentVersion).apply();
+            android.util.Log.i("GlassChat", "unpacked " + names.length + " web assets");
+        } catch (Exception error) {
+            android.util.Log.w("GlassChat", "web asset unpack failed: " + error.getMessage());
+        }
     }
 
     private void toast(String message) {

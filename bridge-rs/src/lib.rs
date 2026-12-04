@@ -66,25 +66,29 @@ const STYLE_CSS: &str = include_str!("../../server/public/style.css");
 const MANIFEST: &str = include_str!("../../server/public/manifest.webmanifest");
 const ICON_SVG: &str = include_str!("../../server/public/icon.svg");
 
+mod persist;
+
 pub(crate) struct ReactionEntry {
     pub msg_id: String,
     pub emoji: String,
     pub from: String,
 }
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Msg {
-    id: String,
-    chat: String,
-    from: String,
-    from_me: bool,
-    text: String,
-    ts: u64,
-    name: Option<String>,
+    pub(crate) id: String,
+    pub(crate) chat: String,
+    pub(crate) from: String,
+    pub(crate) from_me: bool,
+    pub(crate) text: String,
+    pub(crate) ts: u64,
+    pub(crate) name: Option<String>,
     pub status: String,
     pub reactions: Vec<String>,
     pub media: Option<String>,
 }
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ChatEntry {
     pub jid: String,
     pub name: Option<String>,
@@ -105,6 +109,7 @@ pub(crate) struct BridgeState {
     pub chats: Vec<ChatEntry>,
     pub settings: Settings,
     pub media: std::collections::HashMap<String, (Vec<u8>, String)>,
+    pub store: Option<std::sync::Arc<persist::Store>>,
     pub data_dir: String,
 }
 
@@ -123,6 +128,7 @@ pub(crate) fn state() -> Arc<Mutex<BridgeState>> {
                 chats: Vec::new(),
 
                 media: std::collections::HashMap::new(),
+                store: None,
                 data_dir: String::new(),
                 settings: Settings {
 
@@ -218,6 +224,27 @@ fn read_request(stream: &mut TcpStream) -> Option<String> {
         return None;
     }
     Some(String::from_utf8_lossy(&buf).to_string())
+}
+
+/// Serves a web asset from `<data_dir>/web` when the APK unpacked one, falling
+/// back to the copy compiled into the library. Disk-first means UI changes ship
+/// with a quick APK repackage instead of a full Rust rebuild.
+fn serve_asset(
+    stream: &mut TcpStream,
+    shared: &Arc<Mutex<BridgeState>>,
+    name: &str,
+    content_type: &str,
+    embedded: &'static str,
+) {
+    let dir = shared.lock().unwrap().data_dir.clone();
+    if !dir.is_empty() {
+        let path = std::path::Path::new(&dir).join("web").join(name);
+        if let Ok(bytes) = std::fs::read(&path) {
+            http(stream, 200, content_type, &bytes);
+            return;
+        }
+    }
+    http(stream, 200, content_type, embedded.as_bytes());
 }
 
 fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
@@ -643,16 +670,16 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                 .collect();
             json_reply(stream, 200, json!({ "chat": chat, "messages": list }))
         }
-        "/" | "/index.html" => http(stream, 200, "text/html; charset=utf-8", INDEX_HTML.as_bytes()),
-        "/app.js" => http(stream, 200, "text/javascript; charset=utf-8", APP_JS.as_bytes()),
-        "/style.css" => http(stream, 200, "text/css; charset=utf-8", STYLE_CSS.as_bytes()),
+        "/" | "/index.html" => serve_asset(stream, shared, "index.html", "text/html; charset=utf-8", INDEX_HTML),
+        "/app.js" => serve_asset(stream, shared, "app.js", "text/javascript; charset=utf-8", APP_JS),
+        "/style.css" => serve_asset(stream, shared, "style.css", "text/css; charset=utf-8", STYLE_CSS),
         "/manifest.webmanifest" => http(
             stream,
             200,
             "application/manifest+json; charset=utf-8",
             MANIFEST.as_bytes(),
         ),
-        "/icon.svg" => http(stream, 200, "image/svg+xml", ICON_SVG.as_bytes()),
+        "/icon.svg" => serve_asset(stream, shared, "icon.svg", "image/svg+xml", ICON_SVG),
         _ => json_reply(stream, 404, json!({ "error": "not found" })),
     }
 }
@@ -716,6 +743,24 @@ pub extern "system" fn Java_com_glass_chat_WaNative_nativeStart(
     let port = if port > 0 { port as u16 } else { 8788 };
 
     state().lock().unwrap().data_dir = dir.clone();
+    if let Some(store) = persist::open(&dir) {
+        let (messages, chats) = store.load();
+        let shared = state();
+        let mut guard = shared.lock().unwrap();
+        guard.messages = messages;
+        guard.chats = chats;
+        guard.store = Some(std::sync::Arc::new(store));
+        let seed = guard.store.clone();
+        let seed_messages = guard.messages.clone();
+        let seed_chats = guard.chats.clone();
+        drop(guard);
+        if let Some(seed) = seed {
+            // Touch the file on first run so later starts have something to load.
+            seed.save(&seed_messages, &seed_chats);
+        }
+    } else {
+        log::warn!("local store unavailable; keeping everything in memory");
+    }
     bridge::run(dir, port);
 
     match env.new_string(format!("started:{port}")) {

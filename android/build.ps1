@@ -73,6 +73,16 @@ Set-Content -Path $manifestPath -Value $manifest -Encoding UTF8
 Write-Host "version: $VersionName ($VersionCode)"
 
 # ---------------------------------------------------------------- resources
+# Web UI ships as APK assets (unpacked at runtime by MainActivity), so a pure
+# UI change only needs a repackage — not a Rust rebuild of the native bridge.
+$assets = Join-Path $root 'assets\web'
+if (Test-Path $assets) { Remove-Item $assets -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $assets | Out-Null
+foreach ($webFile in @('index.html', 'app.js', 'style.css', 'manifest.webmanifest', 'icon.svg')) {
+    $from = Join-Path $server $webFile
+    if (Test-Path $from) { Copy-Item $from $assets -Force }
+}
+
 & "$bt\aapt2.exe" compile --dir "$root\res" -o "$build\res.zip"
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 compile failed' }
 
@@ -81,6 +91,7 @@ if ($LASTEXITCODE -ne 0) { throw 'aapt2 compile failed' }
     -I $androidJar `
     --manifest "$root\AndroidManifest.xml" `
     --java "$build\gen" `
+    -A "$root\assets" `
     --min-sdk-version 26 `
     --target-sdk-version 34 `
     --version-code $VersionCode `

@@ -381,12 +381,7 @@ pub fn run(dir: String, port: u16) {
 
                     // Scope the mutex guard in its own block: a guard held across
                     // an await would make the handler future non-Send.
-                    let hide_ticks = {
-                        let mut guard = message_state.lock().unwrap();
-                        if guard.messages.iter().any(|m| m.id == message_id) {
-                            return;
-                        }
-                        guard.messages.push(crate::Msg {
+                    let saved = crate::Msg {
                             id: message_id.clone(),
                             chat: chat.clone(),
                             from: ctx.info.source.sender.to_string(),
@@ -400,12 +395,30 @@ pub fn run(dir: String, port: u16) {
                                 .map(|d| d.as_secs())
                                 .unwrap_or(0),
                             name,
-                        });
+                    };
+                    let (hide_ticks, store) = {
+                        let mut guard = message_state.lock().unwrap();
+                        if guard.messages.iter().any(|m| m.id == saved.id) {
+                            return;
+                        }
+                        guard.messages.push(saved.clone());
                         if guard.messages.len() > 500 {
                             guard.messages.remove(0);
                         }
-                        guard.settings.hide_ticks
+                        guard.chats.push(crate::ChatEntry {
+                            jid: saved.chat.clone(),
+                            name: saved.name.clone(),
+                            ts: saved.ts,
+                        });
+                        (guard.settings.hide_ticks, guard.store.clone())
                     };
+                    if let Some(store) = store {
+                        let (messages, chats) = {
+                            let guard = message_state.lock().unwrap();
+                            (guard.messages.clone(), guard.chats.clone())
+                        };
+                        store.save(&messages, &chats);
+                    }
 
                     // Inbound media: download + decrypt into memory, then expose
                     // it through /api/media/<id> for the WebView.
@@ -515,6 +528,13 @@ pub fn run(dir: String, port: u16) {
                             guard.chats.len(),
                             guard.messages.len()
                         );
+                        let store = guard.store.clone();
+                        let messages = guard.messages.clone();
+                        let chats = guard.chats.clone();
+                        drop(guard);
+                        if let Some(store) = store {
+                            store.save(&messages, &chats);
+                        }
                     }
                 }
             })
@@ -541,6 +561,13 @@ pub fn run(dir: String, port: u16) {
                         }
                         if touched > 0 {
                             log::info!("receipt {status} for {touched} message(s)");
+                            let store = guard.store.clone();
+                            let messages = guard.messages.clone();
+                            let chats = guard.chats.clone();
+                            drop(guard);
+                            if let Some(store) = store {
+                                store.save(&messages, &chats);
+                            }
                         }
                     }
                 }

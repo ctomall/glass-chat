@@ -33,8 +33,8 @@
 | # | 功能 | 实现要点 | 状态 | 量 |
 |---|---|---|---|---|
 | 2.1 | 已读/送达回执 | `EventKind::Receipt` → 气泡 ✓ / ✓✓ / 蓝色 ✓✓ | ✅ 0.13.1 | M |
-| 2.2 | 引用回复 | 发送时带 `context_info.stanza_id`；库里 `send_message` 支持 | ⏳ | M |
-| 2.3 | 表情回应 | `react(message_id, emoji)` + 收 reaction 事件 | ⏳ | S |
+| 2.2 | 引用回复 | 长按气泡 → 引用 → `build_quote_context_with_info` + `text_with_context` | ✅ 0.14.0 | M |
+| 2.3 | 表情回应 | 长按选 emoji → `send_reaction_raw`；收到 `reactionMessage` 挂到气泡 | ✅ 0.14.0 | S |
 | 2.4 | 编辑/撤回 | `edit_message` / `revoke`；历史里已见到 `protocolMessage` | ⏳ | M |
 | 2.5 | 多选 / 批量转发 / 删除 / 消息详情 | 纯 UI；转发用库的 `forward_message` | ⏳ | M |
 | 2.6 | 搜索（会话内 + 全局） | 本地 SQLite `LIKE` 或内存过滤；全局搜索要索引消息表 | ⏳ | M |

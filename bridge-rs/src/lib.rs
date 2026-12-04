@@ -9,6 +9,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, OnceLock};
 use whatsapp_rust::prelude::*;
+use whatsapp_rust::waproto::whatsapp as wa;
 
 mod bridge;
 
@@ -65,6 +66,12 @@ const STYLE_CSS: &str = include_str!("../../server/public/style.css");
 const MANIFEST: &str = include_str!("../../server/public/manifest.webmanifest");
 const ICON_SVG: &str = include_str!("../../server/public/icon.svg");
 
+pub(crate) struct ReactionEntry {
+    pub msg_id: String,
+    pub emoji: String,
+    pub from: String,
+}
+
 pub(crate) struct Msg {
     id: String,
     chat: String,
@@ -74,6 +81,7 @@ pub(crate) struct Msg {
     ts: u64,
     name: Option<String>,
     pub status: String,
+    pub reactions: Vec<String>,
 }
 
 pub(crate) struct ChatEntry {
@@ -333,6 +341,66 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                 return json_reply(stream, 200, json!({ "ok": true }));
             }
         }
+        "/api/react" => {
+            if method == "POST" {
+                let body_start = text.find("\r\n\r\n").map(|i| i + 4).unwrap_or(text.len());
+                let parsed: Value = serde_json::from_str(&text[body_start..]).unwrap_or(json!({}));
+                let chat = parsed.get("chat").and_then(|v| v.as_str()).unwrap_or("");
+                let id = parsed.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let emoji = parsed.get("emoji").and_then(|v| v.as_str()).unwrap_or("");
+                let sender = parsed.get("sender").and_then(|v| v.as_str()).unwrap_or("");
+                let client = client_slot().lock().unwrap().clone();
+                if let (Some(client), Some(handle), Ok(jid)) =
+                    (client, RUNTIME.get(), chat.parse::<Jid>())
+                {
+                    let mut key = wa::MessageKey::default();
+                    key.remote_jid = Some(chat.to_string());
+                    key.id = Some(id.to_string());
+                    key.from_me = Some(false);
+                    if !sender.is_empty() {
+                        key.participant = Some(sender.to_string());
+                    }
+                    let emoji = emoji.to_string();
+                    handle.spawn(async move {
+                        let _ = client.send_reaction_raw(jid, key, &emoji).await;
+                    });
+                }
+                return json_reply(stream, 200, json!({ "ok": true }));
+            }
+        }
+        "/api/quote" => {
+            if method == "POST" {
+                let body_start = text.find("\r\n\r\n").map(|i| i + 4).unwrap_or(text.len());
+                let parsed: Value = serde_json::from_str(&text[body_start..]).unwrap_or(json!({}));
+                let chat = parsed.get("chat").and_then(|v| v.as_str()).unwrap_or("");
+                let body = parsed.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                let quoted_id = parsed.get("quotedId").and_then(|v| v.as_str()).unwrap_or("");
+                let quoted_text = parsed.get("quotedText").and_then(|v| v.as_str()).unwrap_or("");
+                let quoted_sender = parsed
+                    .get("quotedSender")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let client = client_slot().lock().unwrap().clone();
+                if let (Some(client), Some(handle), Ok(chat_jid)) =
+                    (client, RUNTIME.get(), chat.parse::<Jid>())
+                {
+                    let sender: Jid = quoted_sender.parse().unwrap_or_else(|_| chat_jid.clone());
+                    let quoted_message = wa::Message::text(quoted_text.to_string());
+                    let context = whatsapp_rust::wacore::proto_helpers::build_quote_context_with_info(
+                        quoted_id,
+                        &sender,
+                        &chat_jid,
+                        &chat_jid,
+                        &quoted_message,
+                    );
+                    let message = wa::Message::text_with_context(body.to_string(), context);
+                    handle.spawn(async move {
+                        let _ = client.send_message(chat_jid, message).await;
+                    });
+                }
+                return json_reply(stream, 200, json!({ "ok": true }));
+            }
+        }
         "/api/logs" => {
             json_reply(stream, 200, json!({ "lines": recent_logs(80) }))
         }
@@ -395,6 +463,8 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                         "text": m.text,
                         "media": Value::Null,
                         "name": m.name,
+                        "status": m.status,
+                        "reactions": m.reactions,
                     })
                 })
                 .collect();

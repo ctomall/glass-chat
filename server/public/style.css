@@ -713,6 +713,55 @@ textarea:focus {
   margin-top: 10px;
 }
 
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.reactions span {
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.quote-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px 8px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--hairline);
+  border-left: 3px solid rgba(150, 120, 255, 0.85);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.quote-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.quote-label {
+  flex: none;
+  font-size: 11px;
+  color: rgba(210, 185, 255, 0.9);
+}
+
+#quote-text {
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .composer {
   display: flex;
   align-items: flex-end;

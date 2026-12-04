@@ -299,6 +299,29 @@ pub fn run(dir: String, port: u16) {
             .on_message(move |ctx| {
                 let message_state = message_state.clone();
                 async move {
+                    // Reactions arrive as regular messages carrying a reaction body.
+                    if let Some(reaction) = ctx.message.reaction_message.as_option() {
+                        let target_id = reaction
+                            .key
+                            .as_option()
+                            .and_then(|key| key.id.clone())
+                            .unwrap_or_default();
+                        let emoji = reaction.text.clone().unwrap_or_default();
+                        if !target_id.is_empty() {
+                            let mut guard = message_state.lock().unwrap();
+                            if let Some(message) =
+                                guard.messages.iter_mut().find(|m| m.id == target_id)
+                            {
+                                if emoji.is_empty() {
+                                    message.reactions.clear();
+                                } else if !message.reactions.contains(&emoji) {
+                                    message.reactions.push(emoji);
+                                }
+                            }
+                        }
+                        return;
+                    }
+
                     let text = ctx.message.text_content().unwrap_or_default();
                     if text.is_empty() {
                         return;
@@ -322,6 +345,7 @@ pub fn run(dir: String, port: u16) {
                             from: ctx.info.source.sender.to_string(),
                             from_me,
                             status: if from_me { "pending".to_string() } else { String::new() },
+                        reactions: Vec::new(),
                             text: text.to_string(),
                             ts: std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH)
@@ -404,6 +428,7 @@ pub fn run(dir: String, port: u16) {
                                         .unwrap_or_else(|| jid.clone()),
                                     from_me,
                                     status: if from_me { "pending".to_string() } else { String::new() },
+                        reactions: Vec::new(),
                                     text: text.to_string(),
                                     ts: wmi.message_timestamp.unwrap_or(0) as u64,
                                     name: None,

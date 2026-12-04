@@ -122,6 +122,14 @@
 
         <div id="messages" class="messages"></div>
 
+        <div id="quote-bar" class="quote-bar" hidden>
+          <div class="quote-body">
+            <span class="quote-label">引用</span>
+            <span id="quote-text"></span>
+          </div>
+          <button id="quote-cancel" class="icon-btn small-btn" type="button" aria-label="取消引用">×</button>
+        </div>
+
         <form id="composer" class="composer glass">
           <textarea id="input" rows="1" placeholder="写点什么…"></textarea>
           <button type="submit" id="send-btn" class="send" aria-label="发送">
@@ -202,6 +210,24 @@
         <p class="set-note muted small">
           开关存在本机。隐私项要真正生效，需要桥接层接管 WhatsApp 的 presence / 回执，等配对打通后接通。
         </p>
+      </div>
+    </div>
+
+    <div id="msg-sheet" class="sheet" hidden>
+      <div class="sheet-backdrop" id="msg-backdrop"></div>
+      <div class="sheet-card glass">
+        <div class="sheet-head">
+          <span class="ai-title">消息操作</span>
+          <button id="msg-close" class="icon-btn small-btn" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="ai-actions">
+          <button class="chip" data-msg-action="quote" type="button">引用回复</button>
+          <button class="chip" data-react="👍" type="button">👍</button>
+          <button class="chip" data-react="❤️" type="button">❤️</button>
+          <button class="chip" data-react="😂" type="button">😂</button>
+          <button class="chip" data-react="😮" type="button">😮</button>
+        </div>
+        <p class="set-note muted small" id="msg-preview"></p>
       </div>
     </div>
 

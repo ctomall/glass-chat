@@ -475,7 +475,13 @@ function renderMessages() {
       const time = timeOf(message.ts)
       const gap = previous && (previous.from !== message.from || message.ts - previous.ts > 300_000)
       previous = message
-      return `<div class="bubble${mine ? ' me' : ''}${gap ? ' gap' : ''}${message.text ? '' : ' media'}">${esc(body)}<span class="meta">${esc(time)}${mine ? tickMark(message.status) : ''}</span></div>`
+      const reactions =
+        message.reactions && message.reactions.length
+          ? `<div class="reactions">${message.reactions
+              .map((emoji) => `<span>${esc(emoji)}</span>`)
+              .join('')}</div>`
+          : ''
+      return `<div class="bubble${mine ? ' me' : ''}${gap ? ' gap' : ''}${message.text ? '' : ' media'}" data-id="${esc(message.id)}">${esc(body)}${reactions}<span class="meta">${esc(time)}${mine ? tickMark(message.status) : ''}</span></div>`
     })
     .join('')
 }
@@ -505,10 +511,23 @@ async function sendMessage(event) {
   state.sending = true
   $('send-btn').disabled = true
   try {
-    const data = await api('/api/session/send', {
-      method: 'POST',
-      body: JSON.stringify({ to: state.activeChat, text }),
-    })
+    const data = quoteTarget
+      ? await api('/api/quote', {
+          method: 'POST',
+          body: JSON.stringify({
+            chat: state.activeChat,
+            text,
+            quotedId: quoteTarget.id,
+            quotedText: quoteTarget.text || '',
+            quotedSender: quoteTarget.from,
+          }),
+        })
+      : await api('/api/session/send', {
+          method: 'POST',
+          body: JSON.stringify({ to: state.activeChat, text }),
+        })
+    quoteTarget = null
+    $('quote-bar').hidden = true
     input.value = ''
     input.style.height = 'auto'
     saveDraft(state.activeChat, '')
@@ -629,6 +648,75 @@ $('input').addEventListener('keydown', (event) => {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) poll()
 })
+
+/* ------------------------------------------------------- message actions */
+
+let msgTarget = null
+let quoteTarget = null
+
+function openMsgSheet(id) {
+  const message = state.messages.find((item) => item.id === id)
+  if (!message) return
+  msgTarget = message
+  $('msg-preview').textContent = (message.text || '[媒体]').slice(0, 80)
+  $('msg-sheet').hidden = false
+}
+
+function closeMsgSheet() {
+  $('msg-sheet').hidden = true
+}
+
+$('msg-close').addEventListener('click', closeMsgSheet)
+$('msg-backdrop').addEventListener('click', closeMsgSheet)
+
+for (const button of document.querySelectorAll('[data-msg-action="quote"]')) {
+  button.addEventListener('click', () => {
+    if (!msgTarget) return
+    quoteTarget = msgTarget
+    $('quote-text').textContent = (msgTarget.text || '').slice(0, 60)
+    $('quote-bar').hidden = false
+    closeMsgSheet()
+    $('input').focus()
+  })
+}
+
+for (const button of document.querySelectorAll('[data-react]')) {
+  button.addEventListener('click', async () => {
+    if (!msgTarget) return
+    const emoji = button.dataset.react
+    closeMsgSheet()
+    try {
+      await api('/api/react', {
+        method: 'POST',
+        body: JSON.stringify({
+          chat: state.activeChat,
+          id: msgTarget.id,
+          emoji,
+          sender: msgTarget.from,
+        }),
+      })
+      toast(`已回应 ${emoji}`)
+    } catch (error) {
+      toast(error.message)
+    }
+  })
+}
+
+$('quote-cancel').addEventListener('click', () => {
+  quoteTarget = null
+  $('quote-bar').hidden = true
+})
+
+let pressTimer
+$('messages').addEventListener('pointerdown', (event) => {
+  const bubble = event.target.closest('.bubble')
+  if (!bubble || !bubble.dataset.id) return
+  clearTimeout(pressTimer)
+  pressTimer = setTimeout(() => openMsgSheet(bubble.dataset.id), 450)
+})
+for (const type of ['pointerup', 'pointercancel', 'pointerleave', 'scroll']) {
+  $('messages').addEventListener(type, () => clearTimeout(pressTimer), true)
+}
 
 /* -------------------------------------------------------------------- ai */
 

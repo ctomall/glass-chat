@@ -62,6 +62,7 @@ public class BridgeService extends Service {
         }
 
         if (WaNative.isLoaded()) {
+            WaNative.setStoreKey(StoreKey.hex(getApplicationContext()));
             final String dir = getFilesDir().getAbsolutePath();
             Thread starter = new Thread(new Runnable() {
                 @Override

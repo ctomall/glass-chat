@@ -22,11 +22,11 @@ class GlassApp : Application() {
         repo.start()
     }
 
-    /** All preference values, re-emitted whenever one changes. */
-    fun prefsFlow(): Flow<android.content.SharedPreferences> = callbackFlow {
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(prefs()) }
+    /** All preference values as an immutable snapshot, re-emitted whenever one changes. */
+    fun prefsFlow(): Flow<Map<String, Any?>> = callbackFlow {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(prefs().all) }
         prefs().registerOnSharedPreferenceChangeListener(listener)
-        trySend(prefs())
+        trySend(prefs().all)
         awaitClose { prefs().unregisterOnSharedPreferenceChangeListener(listener) }
     }
 

@@ -1,5 +1,5 @@
 use jni::objects::{JClass, JString};
-use jni::sys::{jint, jstring};
+use jni::sys::{jboolean, jint, jstring};
 use jni::JNIEnv;
 use qrcode::render::svg;
 use qrcode::QrCode;
@@ -116,6 +116,7 @@ pub(crate) struct BridgeState {
 }
 
 static STATE: OnceLock<Arc<Mutex<BridgeState>>> = OnceLock::new();
+static STORE_KEY: OnceLock<Vec<u8>> = OnceLock::new();
 static CLIENT: OnceLock<Arc<Mutex<Option<Arc<Client>>>>> = OnceLock::new();
 pub(crate) static RUNTIME: OnceLock<tokio::runtime::Handle> = OnceLock::new();
 
@@ -338,6 +339,7 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                         "hasQr": snapshot.qr.is_some(),
                         "storeBytes": std::fs::metadata(format!("{}/wa_mobile.db", snapshot.data_dir)).map(|m| m.len()).unwrap_or(0),
                         "linked": std::path::Path::new(&format!("{}/linked", snapshot.data_dir)).exists(),
+                        "storeMode": if snapshot.store.as_ref().map(|s| s.encrypted()).unwrap_or(false) { "encrypted" } else { "plain" },
                         "net": snapshot.net,
                         "me": Value::Null,
                     },
@@ -892,6 +894,32 @@ pub(crate) fn serve(port: u16, shared: Arc<Mutex<BridgeState>>) {    let listene
 }
 
 #[no_mangle]
+#[no_mangle]
+pub extern "system" fn Java_com_glass_chat_WaNative_nativeSetKey(
+    mut env: JNIEnv,
+    _class: JClass,
+    hex: JString,
+) -> jboolean {
+    let text: String = env
+        .get_string(&hex)
+        .map(|value| value.into())
+        .unwrap_or_default();
+    let text = text.trim();
+    if text.len() != 64 {
+        return 0;
+    }
+    let mut key = Vec::with_capacity(32);
+    for index in 0..32 {
+        let Ok(byte) = u8::from_str_radix(&text[index * 2..index * 2 + 2], 16) else {
+            return 0;
+        };
+        key.push(byte);
+    }
+    let _ = STORE_KEY.set(key);
+    1
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_glass_chat_WaNative_nativeStart(
     mut env: JNIEnv,
     _class: JClass,
@@ -905,7 +933,7 @@ pub extern "system" fn Java_com_glass_chat_WaNative_nativeStart(
     let port = if port > 0 { port as u16 } else { 8788 };
 
     state().lock().unwrap().data_dir = dir.clone();
-    if let Some(store) = persist::open(&dir) {
+    if let Some(store) = persist::open(&dir, STORE_KEY.get().cloned()) {
         let (messages, chats) = store.load();
         let shared = state();
         let mut guard = shared.lock().unwrap();

@@ -58,6 +58,16 @@ public final class WaNative {
         }
     }
 
+    /** Hands the Keystore-wrapped data key to the bridge before it starts. */
+    public static void setStoreKey(String hex) {
+        if (!loaded || hex == null || hex.isEmpty()) return;
+        try {
+            nativeSetKey(hex);
+        } catch (Throwable error) {
+            android.util.Log.w("GlassChat", "setStoreKey failed: " + error.getMessage());
+        }
+    }
+
     private static native String nativeVersion();
 
     private static native String nativeEcho(String input);
@@ -65,4 +75,6 @@ public final class WaNative {
     private static native String nativeStart(String dataDir, int port);
 
     private static native String nativeStatus();
+
+    private static native boolean nativeSetKey(String hex);
 }

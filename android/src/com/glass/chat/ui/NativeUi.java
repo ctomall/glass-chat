@@ -26,6 +26,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.glass.chat.MainActivity;
+import com.glass.chat.Updater;
+import com.glass.chat.VoiceRecorder;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -400,6 +402,18 @@ public final class NativeUi {
         composer.addView(input, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        TextView attach = iconButton("＋");
+        LinearLayout.LayoutParams attachParams = new LinearLayout.LayoutParams(dp(38), dp(38));
+        attachParams.leftMargin = dp(8);
+        attach.setOnClickListener(v -> pickFile());
+        composer.addView(attach, attachParams);
+
+        final TextView mic = iconButton("🎤");
+        LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(dp(38), dp(38));
+        micParams.leftMargin = dp(6);
+        mic.setOnClickListener(v -> toggleVoice(jid, mic));
+        composer.addView(mic, micParams);
+
         Button send = pill("发送");
         LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -452,13 +466,13 @@ public final class NativeUi {
                         JSONObject message = messages.optJSONObject(index);
                         if (message == null) continue;
                         rows.add(new Message(
-                                message.optString("id", ""),
-                                message.optString("from", ""),
-                                message.optString("text", ""),
+                                clean(message.optString("id", "")),
+                                clean(message.optString("from", "")),
+                                clean(message.optString("text", "")),
                                 message.optBoolean("fromMe"),
                                 message.optLong("ts"),
-                                message.optString("mediaUrl", ""),
-                                message.optString("status", "")));
+                                clean(message.optString("mediaUrl", "")),
+                                clean(message.optString("status", ""))));
                     }
                 }
             } catch (Exception ignored) {
@@ -492,6 +506,89 @@ public final class NativeUi {
                 }
             });
         }).start();
+    }
+
+    /* ------------------------------------------------------- media input */
+
+    private boolean recording;
+
+    private void pickFile() {
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            host.startActivityForResult(Intent.createChooser(intent, "选择文件"), 2001);
+        } catch (Exception error) {
+            Toast.makeText(host, "没有可用的文件选择器", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Called by the activity with the picked document. */
+    public void onFilePicked(android.net.Uri uri) {
+        if (uri == null || activeChat == null) {
+            return;
+        }
+        final String chat = activeChat;
+        new Thread(() -> {
+            try {
+                java.io.InputStream input = host.getContentResolver().openInputStream(uri);
+                if (input == null) {
+                    return;
+                }
+                java.io.ByteArrayOutputStream sink = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = input.read(buffer)) > 0) {
+                    sink.write(buffer, 0, read);
+                }
+                input.close();
+                byte[] bytes = sink.toByteArray();
+                String mime = host.getContentResolver().getType(uri);
+                if (mime == null) {
+                    mime = "application/octet-stream";
+                }
+                String kind = mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : "document";
+                JSONObject body = new JSONObject();
+                body.put("chat", chat);
+                body.put("kind", kind);
+                body.put("mimetype", mime);
+                body.put("name", "file");
+                body.put("base64", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP));
+                BridgeApi.post("/api/upload", body);
+                handler.post(() -> Toast.makeText(host, "已发送", Toast.LENGTH_SHORT).show());
+            } catch (Exception error) {
+                handler.post(() -> Toast.makeText(host, "发送失败：" + error.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        }).start();
+    }
+
+    private void toggleVoice(String chat, TextView button) {
+        if (!VoiceRecorder.supported()) {
+            Toast.makeText(host, "系统版本需要 Android 10 及以上", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!VoiceRecorder.hasPermission(host)) {
+            host.requestPermissions(new String[] { android.Manifest.permission.RECORD_AUDIO }, 2002);
+            Toast.makeText(host, "请允许录音权限后再点一次", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!recording) {
+            String started = VoiceRecorder.start(host);
+            if (!"ok".equals(started)) {
+                Toast.makeText(host, "无法录音：" + started, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            recording = true;
+            button.setText("■");
+            Toast.makeText(host, "录音中，点 ■ 发送", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        recording = false;
+        button.setText("🎤");
+        String result = VoiceRecorder.stopAndSend(host, chat, BridgeApi.PORT, null);
+        Toast.makeText(host,
+                result != null && result.startsWith("sent") ? "语音已发送" : "发送失败：" + result,
+                Toast.LENGTH_SHORT).show();
     }
 
     private void showMessageActions(Message message) {
@@ -572,6 +669,13 @@ public final class NativeUi {
         logsParams.topMargin = dp(16);
         box.addView(logs, logsParams);
 
+        Button update = pill("检查更新");
+        update.setOnClickListener(v -> checkUpdate());
+        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        updateParams.topMargin = dp(16);
+        box.addView(update, updateParams);
+
         Button back = pill("返回会话");
         back.setOnClickListener(v -> showChats());
         LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(
@@ -607,6 +711,63 @@ public final class NativeUi {
         if (view != null) {
             view.setChecked(value);
         }
+    }
+
+    private String updateEndpoint() {
+        String saved = host.getSharedPreferences("shell", android.content.Context.MODE_PRIVATE)
+                .getString("update_source", null);
+        if (saved != null && !saved.isEmpty()) {
+            return saved;
+        }
+        String baked = host.getString(com.glass.chat.R.string.update_url);
+        return baked == null || baked.isEmpty() ? null : baked;
+    }
+
+    private void checkUpdate() {
+        final String endpoint = updateEndpoint();
+        if (endpoint == null) {
+            Toast.makeText(host, "未配置更新源", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(host, "正在检查更新…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                JSONObject manifest = Updater.fetch(endpoint);
+                int latest = manifest.optInt("versionCode");
+                int current = Updater.currentVersionCode(host);
+                if (latest <= current) {
+                    handler.post(() -> Toast.makeText(host, "已是最新版本", Toast.LENGTH_SHORT).show());
+                    return;
+                }
+                handler.post(() -> new android.app.AlertDialog.Builder(host)
+                        .setTitle("发现新版本 " + manifest.optString("versionName"))
+                        .setMessage(manifest.optString("notes", ""))
+                        .setPositiveButton("下载更新", (dialog, which) -> downloadUpdate(manifest))
+                        .setNegativeButton("稍后", null)
+                        .show());
+            } catch (Exception error) {
+                handler.post(() -> Toast.makeText(host, "检查失败：" + error.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        }).start();
+    }
+
+    private void downloadUpdate(JSONObject manifest) {
+        Toast.makeText(host, "正在下载更新…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                java.io.File apk = Updater.download(host, manifest);
+                handler.post(() -> {
+                    if (!Updater.canInstall(host)) {
+                        Toast.makeText(host, "请允许安装未知应用后重试", Toast.LENGTH_LONG).show();
+                        Updater.openInstallPermission(host);
+                        return;
+                    }
+                    Updater.install(host, apk);
+                });
+            } catch (Exception error) {
+                handler.post(() -> Toast.makeText(host, "下载失败：" + error.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
     }
 
     private void showLogsDialog() {
@@ -910,6 +1071,10 @@ public final class NativeUi {
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             return row;
         }
+    }
+
+    private String clean(String value) {
+        return value == null || "null".equals(value) ? "" : value;
     }
 
     private String initial(String text) {

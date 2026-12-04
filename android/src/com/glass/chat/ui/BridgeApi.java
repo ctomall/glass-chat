@@ -20,6 +20,28 @@ public final class BridgeApi {
         return request("GET", path, null);
     }
 
+    public static byte[] getBytes(String path) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(BASE + path).openConnection();
+        connection.setConnectTimeout(3000);
+        connection.setReadTimeout(6000);
+        int status = connection.getResponseCode();
+        if (status != 200) {
+            connection.disconnect();
+            throw new IllegalStateException("HTTP " + status);
+        }
+        try (InputStream in = connection.getInputStream()) {
+            ByteArrayOutputStream sink = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                sink.write(buffer, 0, read);
+            }
+            return sink.toByteArray();
+        } finally {
+            connection.disconnect();
+        }
+    }
+
     public static JSONObject post(String path, JSONObject body) throws Exception {
         return request("POST", path, body);
     }

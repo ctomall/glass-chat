@@ -67,6 +67,7 @@ const MANIFEST: &str = include_str!("../../server/public/manifest.webmanifest");
 const ICON_SVG: &str = include_str!("../../server/public/icon.svg");
 
 mod persist;
+mod qr_png;
 
 pub(crate) struct ReactionEntry {
     pub msg_id: String,
@@ -503,6 +504,50 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                         }
                     });
                 }
+                return json_reply(stream, 200, json!({ "ok": true }));
+            }
+        }
+        "/api/qr.png" => {
+            let text = shared.lock().unwrap().qr.clone();
+            match text.and_then(|value| qrcode::QrCode::new(value.as_bytes()).ok()) {
+                Some(code) => {
+                    let modules = code.width() as u32;
+                    let scale = 6u32;
+                    let quiet = 4u32;
+                    let size = (modules + quiet * 2) * scale;
+                    let mut pixels = vec![255u8; (size * size) as usize];
+                    for (index, color) in code.to_colors().into_iter().enumerate() {
+                        if color != qrcode::Color::Dark {
+                            continue;
+                        }
+                        let x = index as u32 % modules;
+                        let y = index as u32 / modules;
+                        for dy in 0..scale {
+                            for dx in 0..scale {
+                                let px = (x + quiet) * scale + dx;
+                                let py = (y + quiet) * scale + dy;
+                                pixels[(py * size + px) as usize] = 0;
+                            }
+                        }
+                    }
+                    let png = crate::qr_png::encode_gray(size, size, &pixels);
+                    http(stream, 200, "image/png", &png)
+                }
+                None => json_reply(stream, 404, json!({ "error": "no qr" })),
+            }
+        }
+        "/api/demo/qr" => {
+            if method == "POST" {
+                let body_start = text.find("\r\n\r\n").map(|i| i + 4).unwrap_or(text.len());
+                let parsed: Value = serde_json::from_str(&text[body_start..]).unwrap_or(json!({}));
+                let value = parsed
+                    .get("text")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("2@demo-qr-preview,DEMO-LINK-CODE-1234567890")
+                    .to_string();
+                let mut guard = shared.lock().unwrap();
+                guard.qr = Some(value);
+                guard.status = "qr".to_string();
                 return json_reply(stream, 200, json!({ "ok": true }));
             }
         }

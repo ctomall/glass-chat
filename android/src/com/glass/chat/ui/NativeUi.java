@@ -2,6 +2,8 @@ package com.glass.chat.ui;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -15,6 +17,7 @@ import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
@@ -54,6 +57,10 @@ public final class NativeUi {
     private String activeChat;
     private String activeName;
     private boolean booted;
+    private ImageView qrImage;
+    private TextView pairState;
+    private TextView pairNet;
+    private TextView pairStore;
 
     public NativeUi(Activity host) {
         this.host = host;
@@ -155,18 +162,11 @@ public final class NativeUi {
     /* ------------------------------------------------------------ pairing */
 
     private void showPairing(String status, boolean linked, long storeBytes, String net) {
-        if ("pair".equals(screen) && content.getChildCount() > 0) {
-            // Refresh the status text in place.
-            View existing = content.getChildAt(0);
-            if (existing instanceof LinearLayout) {
-                LinearLayout box = (LinearLayout) existing;
-                if (box.getChildCount() >= 3) {
-                    ((TextView) box.getChildAt(0)).setText(label(status, linked));
-                    ((TextView) box.getChildAt(1)).setText(netText(net));
-                    ((TextView) box.getChildAt(2)).setText(storeText(storeBytes));
-                }
-                return;
-            }
+        if ("pair".equals(screen) && pairState != null) {
+            pairState.setText(label(status, linked));
+            if (pairNet != null) pairNet.setText(netText(net));
+            if (pairStore != null) pairStore.setText(storeText(storeBytes));
+            return;
         }
         screen = "pair";
         setHeader("Glass Chat", "");
@@ -177,12 +177,14 @@ public final class NativeUi {
         box.setPadding(dp(24), dp(24), dp(24), dp(24));
 
         TextView state = new TextView(host);
+        pairState = state;
         state.setText(label(status, linked));
         state.setTextColor(ACCENT);
         state.setTextSize(18f);
         state.setGravity(Gravity.CENTER);
 
         TextView netView = new TextView(host);
+        pairNet = netView;
         netView.setText(netText(net));
         netView.setTextColor(MUTED);
         netView.setTextSize(12f);
@@ -190,18 +192,26 @@ public final class NativeUi {
         netView.setPadding(0, dp(8), 0, 0);
 
         TextView storeView = new TextView(host);
+        pairStore = storeView;
         storeView.setText(storeText(storeBytes));
         storeView.setTextColor(MUTED);
         storeView.setTextSize(12f);
         storeView.setGravity(Gravity.CENTER);
         storeView.setPadding(0, dp(4), 0, dp(20));
 
-        Button web = pill("用网页界面扫码配对");
+        qrImage = new ImageView(host);
+        qrImage.setBackground(roundBg(Color.WHITE, dp(16)));
+        qrImage.setPadding(dp(10), dp(10), dp(10), dp(10));
+        LinearLayout.LayoutParams qrParams = new LinearLayout.LayoutParams(dp(220), dp(220));
+        qrParams.bottomMargin = dp(18);
+
+        Button web = pill("打开网页界面");
         web.setOnClickListener(v -> host.startActivity(new Intent(host, MainActivity.class)));
 
         Button reset = pill("删除本机登录记录");
         reset.setOnClickListener(v -> resetSession());
 
+        box.addView(qrImage, qrParams);
         box.addView(state);
         box.addView(netView);
         box.addView(storeView);
@@ -211,6 +221,29 @@ public final class NativeUi {
         content.removeAllViews();
         content.addView(box, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        refreshQr();
+    }
+
+    private void refreshQr() {
+        if (!"pair".equals(screen)) {
+            return;
+        }
+        new Thread(() -> {
+            Bitmap bitmap = null;
+            try {
+                byte[] bytes = BridgeApi.getBytes("/api/qr.png");
+                bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            } catch (Exception ignored) {
+                // no QR yet (or bridge just restarted)
+            }
+            final Bitmap image = bitmap;
+            handler.post(() -> {
+                if (image != null && qrImage != null) {
+                    qrImage.setImageBitmap(image);
+                }
+                handler.postDelayed(this::refreshQr, 2500);
+            });
+        }).start();
     }
 
     private String label(String status, boolean linked) {

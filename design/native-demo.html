@@ -719,7 +719,7 @@ function push(name) {
 }
 function pop() {
   if (stack.length < 2) return false
-  const cur = stack.pop(), prev = topScr()
+  const cur = screens[stack.pop()], prev = topScr()
   prev.classList.add('on', 'is-behind'); flush(prev); prev.classList.remove('is-behind'); prev.classList.add('is-current')
   cur.classList.remove('is-current'); cur.classList.add('is-exit-back')
   navTimer = setTimeout(clearNav, 400); markPanel(); return true

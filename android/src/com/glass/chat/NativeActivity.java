@@ -1,0 +1,41 @@
+package com.glass.chat;
+
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.Window;
+import android.view.WindowManager;
+
+import com.glass.chat.ui.NativeUi;
+
+/** Native entry point: framework Views only, no WebView. */
+public class NativeActivity extends android.app.Activity {
+    private NativeUi ui;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        Window window = getWindow();
+        window.setStatusBarColor(0xFF08080E);
+        window.setNavigationBarColor(0xFF08080E);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+
+        if (WaNative.isLoaded()) {
+            BridgeService.start(this);
+        }
+        requestNotificationPermission();
+
+        ui = new NativeUi(this);
+        ui.start();
+    }
+
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1001);
+        }
+    }
+}

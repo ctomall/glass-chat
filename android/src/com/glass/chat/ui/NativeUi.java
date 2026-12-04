@@ -1,0 +1,720 @@
+package com.glass.chat.ui;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.glass.chat.MainActivity;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Native shell: pairing, chat list, thread and settings, all framework Views.
+ * Talks to the embedded bridge over loopback HTTP.
+ */
+public final class NativeUi {
+    private static final int BG = Color.parseColor("#08080E");
+    private static final int TEXT = Color.parseColor("#F2F2F7");
+    private static final int MUTED = Color.parseColor("#9A9AA8");
+    private static final int ACCENT = Color.parseColor("#9B7BFF");
+    private static final int CARD = Color.parseColor("#16161F");
+
+    private final Activity host;
+    private final FrameLayout content;
+    private final TextView title;
+    private final TextView subtitle;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private String screen = "boot";
+    private String activeChat;
+    private String activeName;
+    private boolean booted;
+
+    public NativeUi(Activity host) {
+        this.host = host;
+
+        LinearLayout root = new LinearLayout(host);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+
+        LinearLayout bar = new LinearLayout(host);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(18), dp(14), dp(10), dp(10));
+
+        LinearLayout titles = new LinearLayout(host);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        title = new TextView(host);
+        title.setText("Glass Chat");
+        title.setTextColor(TEXT);
+        title.setTextSize(20f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+
+        subtitle = new TextView(host);
+        subtitle.setTextColor(MUTED);
+        subtitle.setTextSize(12f);
+
+        titles.addView(title);
+        titles.addView(subtitle);
+        bar.addView(titles);
+
+        TextView settings = iconButton("⚙");
+        settings.setOnClickListener(v -> showSettings());
+        bar.addView(settings);
+
+        root.addView(bar);
+
+        content = new FrameLayout(host);
+        root.addView(content, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        host.setContentView(root);
+    }
+
+    /* ------------------------------------------------------------ session */
+
+    public void start() {
+        refreshSession();
+    }
+
+    private void refreshSession() {
+        new Thread(() -> {
+            JSONObject session = null;
+            try {
+                JSONObject result = BridgeApi.get("/api/session");
+                session = result.optJSONObject("session");
+            } catch (Exception ignored) {
+                // bridge still starting
+            }
+            final JSONObject snapshot = session;
+            handler.post(() -> {
+                applySession(snapshot);
+                handler.postDelayed(this::refreshSession, 2500);
+            });
+        }).start();
+    }
+
+    private void applySession(JSONObject session) {
+        String status = session == null ? "idle" : session.optString("status", "idle");
+        boolean linked = session != null && session.optBoolean("linked");
+        long storeBytes = session == null ? 0 : session.optLong("storeBytes");
+
+        if ("open".equals(status)) {
+            if (!"chats".equals(screen) && !"thread".equals(screen)) {
+                showChats();
+            }
+            return;
+        }
+        if (!"pair".equals(screen) || !booted) {
+            showPairing(status, linked, storeBytes, session == null ? "" : session.optString("net"));
+            booted = true;
+        } else {
+            showPairing(status, linked, storeBytes, session == null ? "" : session.optString("net"));
+        }
+    }
+
+    /* ------------------------------------------------------------ pairing */
+
+    private void showPairing(String status, boolean linked, long storeBytes, String net) {
+        if ("pair".equals(screen) && content.getChildCount() > 0) {
+            // Refresh the status text in place.
+            View existing = content.getChildAt(0);
+            if (existing instanceof LinearLayout) {
+                LinearLayout box = (LinearLayout) existing;
+                if (box.getChildCount() >= 3) {
+                    ((TextView) box.getChildAt(0)).setText(label(status, linked));
+                    ((TextView) box.getChildAt(1)).setText(netText(net));
+                    ((TextView) box.getChildAt(2)).setText(storeText(storeBytes));
+                }
+                return;
+            }
+        }
+        screen = "pair";
+        setHeader("Glass Chat", "");
+
+        LinearLayout box = new LinearLayout(host);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(24), dp(24), dp(24), dp(24));
+
+        TextView state = new TextView(host);
+        state.setText(label(status, linked));
+        state.setTextColor(ACCENT);
+        state.setTextSize(18f);
+        state.setGravity(Gravity.CENTER);
+
+        TextView netView = new TextView(host);
+        netView.setText(netText(net));
+        netView.setTextColor(MUTED);
+        netView.setTextSize(12f);
+        netView.setGravity(Gravity.CENTER);
+        netView.setPadding(0, dp(8), 0, 0);
+
+        TextView storeView = new TextView(host);
+        storeView.setText(storeText(storeBytes));
+        storeView.setTextColor(MUTED);
+        storeView.setTextSize(12f);
+        storeView.setGravity(Gravity.CENTER);
+        storeView.setPadding(0, dp(4), 0, dp(20));
+
+        Button web = pill("用网页界面扫码配对");
+        web.setOnClickListener(v -> host.startActivity(new Intent(host, MainActivity.class)));
+
+        Button reset = pill("删除本机登录记录");
+        reset.setOnClickListener(v -> resetSession());
+
+        box.addView(state);
+        box.addView(netView);
+        box.addView(storeView);
+        box.addView(web);
+        box.addView(reset);
+
+        content.removeAllViews();
+        content.addView(box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private String label(String status, boolean linked) {
+        switch (status) {
+            case "open":
+                return "已连接";
+            case "qr":
+            case "pairing":
+                return "等待扫码";
+            case "connecting":
+                return linked ? "正在重连…" : "正在连接 WhatsApp…";
+            default:
+                return status.startsWith("error") || status.startsWith("failed")
+                        ? "连接失败"
+                        : "准备中…";
+        }
+    }
+
+    private String netText(String net) {
+        return net == null || net.isEmpty() ? "" : "网络：" + net;
+    }
+
+    private String storeText(long bytes) {
+        return bytes > 0
+                ? "登录记录 " + Math.max(1, Math.round(bytes / 1024f)) + " KB"
+                : "尚无登录记录";
+    }
+
+    private void resetSession() {
+        String[] names = {"wa_mobile.db", "wa_mobile.db-wal", "wa_mobile.db-shm", "phone_id", "linked"};
+        for (String name : names) {
+            java.io.File file = new java.io.File(host.getFilesDir(), name);
+            if (file.exists()) {
+                file.delete();
+            }
+        }
+        Toast.makeText(host, "已清空，正在重启", Toast.LENGTH_SHORT).show();
+        handler.postDelayed(() -> {
+            Intent relaunch = host.getPackageManager().getLaunchIntentForPackage(host.getPackageName());
+            if (relaunch != null) {
+                relaunch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+                host.startActivity(relaunch);
+            }
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }, 350L);
+    }
+
+    /* -------------------------------------------------------------- chats */
+
+    private void showChats() {
+        screen = "chats";
+        activeChat = null;
+        setHeader("会话", "");
+
+        ListView list = new ListView(host);
+        list.setDivider(null);
+        list.setDividerHeight(0);
+        list.setCacheColorHint(Color.TRANSPARENT);
+        list.setBackgroundColor(BG);
+        ChatAdapter adapter = new ChatAdapter(new ArrayList<>());
+        list.setAdapter(adapter);
+        list.setOnItemClickListener((parent, view, position, id) -> {
+            Chat row = adapter.rows.get(position);
+            showThread(row.jid, row.name);
+        });
+
+        content.removeAllViews();
+        content.addView(list, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        loadChats(adapter, list);
+    }
+
+    private void loadChats(ChatAdapter adapter, ListView list) {
+        new Thread(() -> {
+            List<Chat> rows = new ArrayList<>();
+            try {
+                JSONObject result = BridgeApi.get("/api/chats");
+                JSONArray chats = result.optJSONArray("chats");
+                if (chats != null) {
+                    for (int index = 0; index < chats.length(); index += 1) {
+                        JSONObject chat = chats.optJSONObject(index);
+                        if (chat == null) continue;
+                        rows.add(new Chat(
+                                chat.optString("jid"),
+                                chat.optString("name", ""),
+                                chat.optString("lastText", ""),
+                                chat.optLong("lastAt")));
+                    }
+                }
+            } catch (Exception ignored) {
+                // keep whatever is on screen
+            }
+            final List<Chat> loaded = rows;
+            handler.post(() -> {
+                adapter.rows.clear();
+                adapter.rows.addAll(loaded);
+                adapter.notifyDataSetChanged();
+                list.setVisibility(View.VISIBLE);
+            });
+        }).start();
+    }
+
+    /* ------------------------------------------------------------- thread */
+
+    private void showThread(String jid, String name) {
+        screen = "thread";
+        activeChat = jid;
+        activeName = name;
+        setHeader(name == null || name.isEmpty() ? jid.split("@")[0] : name,
+                jid.endsWith("@g.us") ? "群聊" : jid.split("@")[0]);
+
+        LinearLayout box = new LinearLayout(host);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout bar = new LinearLayout(host);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(10), dp(6), dp(10), dp(6));
+        TextView back = iconButton("‹");
+        back.setOnClickListener(v -> showChats());
+        bar.addView(back);
+        box.addView(bar);
+
+        ListView messages = new ListView(host);
+        messages.setDivider(null);
+        messages.setDividerHeight(dp(2));
+        messages.setBackgroundColor(BG);
+        MessageAdapter adapter = new MessageAdapter(new ArrayList<>());
+        messages.setAdapter(adapter);
+        box.addView(messages, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout composer = new LinearLayout(host);
+        composer.setGravity(Gravity.CENTER_VERTICAL);
+        composer.setPadding(dp(10), dp(8), dp(10), dp(12));
+
+        EditText input = new EditText(host);
+        input.setHint("写点什么…");
+        input.setTextColor(TEXT);
+        input.setHintTextColor(MUTED);
+        input.setBackground(roundBg(CARD, dp(22)));
+        input.setPadding(dp(16), dp(10), dp(16), dp(10));
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setTextSize(14f);
+        composer.addView(input, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button send = pill("发送");
+        LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sendParams.leftMargin = dp(8);
+        composer.addView(send, sendParams);
+
+        box.addView(composer);
+        content.removeAllViews();
+        content.addView(box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        Runnable reload = () -> loadMessages(jid, adapter);
+        send.setOnClickListener(v -> {
+            String text = input.getText().toString().trim();
+            if (text.isEmpty()) return;
+            input.setText("");
+            new Thread(() -> {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("to", jid);
+                    body.put("text", text);
+                    BridgeApi.post("/api/send", body);
+                } catch (Exception error) {
+                    handler.post(() -> Toast.makeText(host, "发送失败：" + error.getMessage(), Toast.LENGTH_SHORT).show());
+                }
+                reload.run();
+            }).start();
+        });
+        reload.run();
+    }
+
+    private void loadMessages(String jid, MessageAdapter adapter) {
+        new Thread(() -> {
+            List<Message> rows = new ArrayList<>();
+            try {
+                JSONObject result = BridgeApi.get("/api/messages?chat=" + android.net.Uri.encode(jid));
+                JSONArray messages = result.optJSONArray("messages");
+                if (messages != null) {
+                    for (int index = 0; index < messages.length(); index += 1) {
+                        JSONObject message = messages.optJSONObject(index);
+                        if (message == null) continue;
+                        rows.add(new Message(
+                                message.optString("text", ""),
+                                message.optBoolean("fromMe"),
+                                message.optLong("ts"),
+                                message.optString("mediaUrl", ""),
+                                message.optString("status", "")));
+                    }
+                }
+            } catch (Exception ignored) {
+                // leave the thread empty rather than crashing
+            }
+            final List<Message> loaded = rows;
+            handler.post(() -> {
+                adapter.rows.clear();
+                adapter.rows.addAll(loaded);
+                adapter.notifyDataSetChanged();
+            });
+        }).start();
+    }
+
+    /* ----------------------------------------------------------- settings */
+
+    private void showSettings() {
+        screen = "settings";
+        setHeader("设置", "");
+
+        ScrollView scroll = new ScrollView(host);
+        LinearLayout box = new LinearLayout(host);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(10), dp(18), dp(24));
+
+        box.addView(toggle("幽灵模式", "不显示在线状态", "ghost"));
+        box.addView(toggle("隐藏已读", "对方看不到已读勾", "hideTicks"));
+        box.addView(toggle("隐藏输入状态", "不显示「正在输入」", "hideTyping"));
+
+        TextView version = new TextView(host);
+        version.setText("版本与状态");
+        version.setTextColor(MUTED);
+        version.setTextSize(12f);
+        version.setPadding(0, dp(18), 0, dp(6));
+        box.addView(version);
+
+        TextView details = new TextView(host);
+        details.setText("读取中…");
+        details.setTextColor(TEXT);
+        details.setTextSize(13f);
+        box.addView(details);
+        new Thread(() -> {
+            String text;
+            try {
+                JSONObject session = BridgeApi.get("/api/session").optJSONObject("session");
+                JSONObject chats = BridgeApi.get("/api/chats");
+                text = "状态 " + session.optString("status")
+                        + " · 会话 " + chats.optJSONArray("chats").length()
+                        + " · " + storeText(session.optLong("storeBytes"));
+            } catch (Exception error) {
+                text = "桥未就绪";
+            }
+            final String value = text;
+            handler.post(() -> details.setText(value));
+        }).start();
+
+        Button back = pill("返回会话");
+        back.setOnClickListener(v -> showChats());
+        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        backParams.topMargin = dp(20);
+        box.addView(back, backParams);
+
+        scroll.addView(box);
+        content.removeAllViews();
+        content.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private View toggle(String label, String hint, String key) {
+        LinearLayout row = new LinearLayout(host);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(10), 0, dp(10));
+
+        LinearLayout texts = new LinearLayout(host);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView name = new TextView(host);
+        name.setText(label);
+        name.setTextColor(TEXT);
+        name.setTextSize(15f);
+        TextView sub = new TextView(host);
+        sub.setText(hint);
+        sub.setTextColor(MUTED);
+        sub.setTextSize(12f);
+        texts.addView(name);
+        texts.addView(sub);
+        row.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Switch toggle = new Switch(host);
+        row.addView(toggle);
+        toggle.setOnCheckedChangeListener((button, checked) -> postSetting(key, checked));
+        return row;
+    }
+
+    private void postSetting(String key, boolean value) {
+        new Thread(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put(key, value);
+                BridgeApi.post("/api/settings", body);
+            } catch (Exception ignored) {
+                // next toggle retries
+            }
+        }).start();
+    }
+
+    /* -------------------------------------------------------------- parts */
+
+    private void setHeader(String left, String right) {
+        title.setText(left);
+        subtitle.setText(right == null ? "" : right);
+    }
+
+    private TextView iconButton(String glyph) {
+        TextView view = new TextView(host);
+        view.setText(glyph);
+        view.setTextColor(TEXT);
+        view.setTextSize(18f);
+        view.setGravity(Gravity.CENTER);
+        view.setBackground(roundBg(CARD, dp(20)));
+        int size = dp(38);
+        view.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        view.setClickable(true);
+        return view;
+    }
+
+    private Button pill(String text) {
+        Button button = new Button(host);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setTextSize(13f);
+        button.setTextColor(TEXT);
+        button.setPadding(dp(18), dp(8), dp(18), dp(8));
+        button.setBackground(roundBg(ACCENT, dp(20)));
+        button.setStateListAnimator(null);
+        return button;
+    }
+
+    private GradientDrawable roundBg(int color, int radius) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(radius);
+        return drawable;
+    }
+
+    private int dp(int value) {
+        return Math.round(host.getResources().getDisplayMetrics().density * value);
+    }
+
+    private String timeText(long millis) {
+        if (millis <= 0) return "";
+        SimpleDateFormat format = new SimpleDateFormat("HH:mm", Locale.getDefault());
+        return format.format(new Date(millis));
+    }
+
+    /* ------------------------------------------------------------- models */
+
+    private static final class Chat {
+        final String jid;
+        final String name;
+        final String last;
+        final long at;
+
+        Chat(String jid, String name, String last, long at) {
+            this.jid = jid;
+            this.name = name;
+            this.last = last;
+            this.at = at;
+        }
+    }
+
+    private static final class Message {
+        final String text;
+        final boolean mine;
+        final long at;
+        final String mediaUrl;
+        final String status;
+
+        Message(String text, boolean mine, long at, String mediaUrl, String status) {
+            this.text = text;
+            this.mine = mine;
+            this.at = at;
+            this.mediaUrl = mediaUrl;
+            this.status = status;
+        }
+    }
+
+    /* ----------------------------------------------------------- adapters */
+
+    private final class ChatAdapter extends BaseAdapter {
+        final List<Chat> rows;
+
+        ChatAdapter(List<Chat> rows) {
+            this.rows = rows;
+        }
+
+        @Override
+        public int getCount() {
+            return rows.size();
+        }
+
+        @Override
+        public Object getItem(int position) {
+            return rows.get(position);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(int position, View recycled, ViewGroup parent) {
+            Chat chat = rows.get(position);
+            LinearLayout row = new LinearLayout(host);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(18), dp(12), dp(18), dp(12));
+            row.setBackgroundColor(BG);
+
+            TextView avatar = new TextView(host);
+            avatar.setText(initial(chat.name.isEmpty() ? chat.jid : chat.name));
+            avatar.setTextColor(TEXT);
+            avatar.setTextSize(14f);
+            avatar.setGravity(Gravity.CENTER);
+            avatar.setBackground(roundBg(Color.parseColor("#2A2A3A"), dp(22)));
+            row.addView(avatar, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+            LinearLayout texts = new LinearLayout(host);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setPadding(dp(12), 0, 0, 0);
+
+            TextView name = new TextView(host);
+            name.setText(chat.name.isEmpty() ? chat.jid.split("@")[0] : chat.name);
+            name.setTextColor(TEXT);
+            name.setTextSize(15f);
+
+            TextView last = new TextView(host);
+            last.setText(chat.last);
+            last.setTextColor(MUTED);
+            last.setTextSize(12.5f);
+            last.setSingleLine(true);
+
+            texts.addView(name);
+            texts.addView(last);
+            row.addView(texts, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView time = new TextView(host);
+            time.setText(timeText(chat.at));
+            time.setTextColor(MUTED);
+            time.setTextSize(11f);
+            row.addView(time);
+
+            return row;
+        }
+    }
+
+    private final class MessageAdapter extends BaseAdapter {
+        final List<Message> rows;
+
+        MessageAdapter(List<Message> rows) {
+            this.rows = rows;
+        }
+
+        @Override
+        public int getCount() {
+            return rows.size();
+        }
+
+        @Override
+        public Object getItem(int position) {
+            return rows.get(position);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(int position, View recycled, ViewGroup parent) {
+            Message message = rows.get(position);
+            LinearLayout row = new LinearLayout(host);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(dp(14), dp(3), dp(14), dp(3));
+            row.setGravity(message.mine ? Gravity.END : Gravity.START);
+
+            LinearLayout bubble = new LinearLayout(host);
+            bubble.setOrientation(LinearLayout.VERTICAL);
+            bubble.setPadding(dp(14), dp(9), dp(14), dp(7));
+            bubble.setBackground(roundBg(
+                    message.mine ? Color.parseColor("#5B3FD1") : Color.parseColor("#22222E"),
+                    dp(18)));
+
+            String body = message.text.isEmpty()
+                    ? (message.mediaUrl.isEmpty() ? "[媒体]" : "[图片]")
+                    : message.text;
+            TextView text = new TextView(host);
+            text.setText(body);
+            text.setTextColor(TEXT);
+            text.setTextSize(14.5f);
+            bubble.addView(text);
+
+            TextView meta = new TextView(host);
+            String tick = message.mine ? (message.status.isEmpty() ? " ✓" : " ✓✓") : "";
+            meta.setText(timeText(message.at) + tick);
+            meta.setTextColor(Color.parseColor("#B9B9C8"));
+            meta.setTextSize(10.5f);
+            meta.setGravity(Gravity.END);
+            bubble.addView(meta);
+
+            row.addView(bubble, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            return row;
+        }
+    }
+
+    private String initial(String text) {
+        if (text == null || text.isEmpty()) return "?";
+        return text.substring(text.length() - 1);
+    }
+}

@@ -340,6 +340,7 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
                         "storeBytes": std::fs::metadata(format!("{}/wa_mobile.db", snapshot.data_dir)).map(|m| m.len()).unwrap_or(0),
                         "linked": std::path::Path::new(&format!("{}/linked", snapshot.data_dir)).exists(),
                         "storeMode": if snapshot.store.as_ref().map(|s| s.encrypted()).unwrap_or(false) { "encrypted" } else { "plain" },
+                        "storeKind": if snapshot.store.is_some() { "sqlite" } else { "memory" },
                         "net": snapshot.net,
                         "me": Value::Null,
                     },
@@ -931,6 +932,10 @@ pub extern "system" fn Java_com_glass_chat_WaNative_nativeStart(
         .map(|value| value.into())
         .unwrap_or_default();
     let port = if port > 0 { port as u16 } else { 8788 };
+
+    // Install the ring-buffer logger before touching the local store, otherwise
+    // the store startup/load lines are dropped and never show up in /api/logs.
+    let _ = log_sink();
 
     state().lock().unwrap().data_dir = dir.clone();
     if let Some(store) = persist::open(&dir, STORE_KEY.get().cloned()) {

@@ -14,7 +14,7 @@
 | 0.2 | 保活 | ✅ 已通 | `BridgeService` 前台服务（dataSync） | — |
 | 0.3 | 历史同步 | ✅ 已通 | `on_event_for(&[EventKind::HistorySync])` → conversations + messages | — |
 | 0.4 | 发送 | ✅ 已通 | `client.send_text(jid, text)` | — |
-| 0.5 | 本地存储 | 🚧 内存 | 现在消息只在内存，重启丢；要落 SQLite（`wa_mobile.db` 已有库，加表） | M |
+| 0.5 | 本地存储 | ✅ | `glass.db`（SQLite，与库共用 libsqlite3-sys 0.40），冷启动实测恢复 3 会话 6 条 | — |
 | 0.6 | 重连/断线恢复 | 🚧 库内建 | 库自带 backoff 重连；要补"连接状态"到 UI | S |
 
 ## 1. 隐私
@@ -46,10 +46,10 @@
 
 | # | 功能 | 实现要点 | 状态 | 量 |
 |---|---|---|---|---|
-| 3.1 | 图片接收 | `client.download(ImageMessage)` → 内存 → `/api/media/<id>`；气泡渲染 `<img>` | 🚧 0.15.0（发送待做） | L |
+| 3.1 | 图片收发 | 收：`client.download` → `/api/media/<id>`；发：`upload` + `ImageMessage` | ✅ 0.32.0 | L |
 | 3.2 | 语音条 | 原生 `MediaRecorder` OGG/Opus → `AudioMessage{ptt:true}`；播放待做 | 🚧 0.19.2 | M |
 | 3.3 | 文件 | 上传 `MediaType::Document` + 入站显示文件名；下载待做 | 🚧 0.18.0 | M |
-| 3.4 | 视频 | `VideoMessage` 上传发送；入站占位 | 🚧 0.20.0 | M |
+| 3.4 | 视频 | `VideoMessage` 上传发送；入站占位 | ✅ 0.32.0（发送） | M |
 | 3.5 | View-once | 收/发一次性媒体；Web 档案拿不到密钥，需 Android 档案（我们已是） | ⏳ | M |
 | 3.6 | 转写 | 本地 whisper.cpp（小模型 ~40MB）或云端 STT；对语音条做 | ⏳ | L |
 | 3.7 | 贴纸 | 收贴纸包 → WebP；"贴纸工坊"= 抠图 + 打包 + 上传 | ⏳ | L |
@@ -96,7 +96,7 @@
 | 7.1 | 应用内更新 | ✅ GitHub Release 资产清单 + sha256 | ✅ | — |
 | 7.2 | 反封号限速 | 发送冷却（如 1 条/2 秒）、指数退避、批量保护 | ⏳ | S |
 | 7.3 | 14 天心跳提醒 | 记录链接时间，临近到期提醒"保持官方 WhatsApp 登录" | ⏳ | S |
-| 7.4 | 密钥加密 | `wa_mobile.db` 用 Android Keystore 加密（SQLCipher 或应用层字段加密） | ⏳ | M |
+| 7.4 | 密钥加密 | 消息正文 AES-256-GCM 逐行加密，密钥由 Android Keystore 包裹，只在内存传给 Rust | ✅ 0.34.0 | M |
 | 7.5 | 崩溃/日志上报 | 只存本地滚动日志（已有 `/api/logs`），不上传 | 🚧 | — |
 
 ## 建议的推进顺序

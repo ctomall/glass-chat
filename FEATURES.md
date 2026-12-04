@@ -21,9 +21,9 @@
 
 | # | 功能 | Wupp 行为 | 我们的实现 | 状态 | 量 |
 |---|---|---|---|---|---|
-| 1.1 | 幽灵模式 | 冻结 last seen，隐身在线 | `client.presence(unavailable)` + 不发送在线心跳；`set_presence` 需查库 API（有 `manual_presence` 示例） | ⏳ | S |
-| 1.2 | 隐藏已读 | 关闭已读勾 | 不调用 `mark_read` / 不回 `<receipt type=read>`；收到消息只落库 | ⏳ | S |
-| 1.3 | 隐藏输入中 | 不显示"正在输入" | 抑制 `chatstate=composing`；库的 chatstate 调用处加开关 | ⏳ | S |
+| 1.1 | 幽灵模式 | 冻结 last seen，隐身在线 | `client.presence().set_unavailable()`，连接时与开关切换时生效 | ✅ 0.13.1 | S |
+| 1.2 | 隐藏已读 | 关闭已读勾 | 收消息时不调 `mark_as_read`（开关控制） | ✅ 0.13.1 | S |
+| 1.3 | 隐藏输入中 | 不显示"正在输入" | 输入时 `chatstate().send_composing()`，开关关闭即不发 | ✅ 0.13.1 | S |
 | 1.4 | 保留已删除 | 撤回消息留在本机 | 监听 `protocolMessage.type=REVOKE`，先把原消息标记 `deleted=true` 存档再隐藏 | ⏳ | M |
 | 1.5 | App 锁 | 启动/回前台要验证 | `BiometricPrompt` + 冷启动遮罩；纯 Android 层 | ⏳ | S |
 | 1.6 | 会话锁 | 单个会话隐藏内容 | 本地 `locked_jids` 表；列表里显示"🔒 已锁定"，点开才验证 | ⏳ | S |
@@ -32,7 +32,7 @@
 
 | # | 功能 | 实现要点 | 状态 | 量 |
 |---|---|---|---|---|
-| 2.1 | 已读/送达回执 | 收 `receipt` 事件 → 更新气泡状态（✓/✓✓/蓝） | ⏳ | M |
+| 2.1 | 已读/送达回执 | `EventKind::Receipt` → 气泡 ✓ / ✓✓ / 蓝色 ✓✓ | ✅ 0.13.1 | M |
 | 2.2 | 引用回复 | 发送时带 `context_info.stanza_id`；库里 `send_message` 支持 | ⏳ | M |
 | 2.3 | 表情回应 | `react(message_id, emoji)` + 收 reaction 事件 | ⏳ | S |
 | 2.4 | 编辑/撤回 | `edit_message` / `revoke`；历史里已见到 `protocolMessage` | ⏳ | M |

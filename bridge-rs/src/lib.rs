@@ -72,7 +72,8 @@ pub(crate) struct Msg {
     from_me: bool,
     text: String,
     ts: u64,
-    name: Option<String>,    pub status: String,
+    name: Option<String>,
+    pub status: String,
 }
 
 pub(crate) struct ChatEntry {
@@ -167,13 +168,49 @@ fn query_param(path: &str, key: &str) -> Option<String> {
     None
 }
 
-fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
-    let mut buf = vec![0u8; 16 * 1024];
-    let read = stream.read(&mut buf).unwrap_or(0);
-    if read == 0 {
-        return;
+/// Reads one HTTP request: headers first, then whatever Content-Length promises.
+/// A single `read()` is not enough — the body can arrive in a later packet.
+fn read_request(stream: &mut TcpStream) -> Option<String> {
+    let mut buf: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let read = stream.read(&mut chunk).ok()?;
+        if read == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..read]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            let header_end = pos + 4;
+            let head = String::from_utf8_lossy(&buf[..pos]).to_lowercase();
+            let mut need = 0usize;
+            for line in head.lines() {
+                if let Some(value) = line.strip_prefix("content-length:") {
+                    need = value.trim().parse().unwrap_or(0);
+                }
+            }
+            while buf.len() < header_end + need {
+                let read = stream.read(&mut chunk).ok()?;
+                if read == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..read]);
+            }
+            break;
+        }
+        if buf.len() > 64 * 1024 {
+            break;
+        }
     }
-    let text = String::from_utf8_lossy(&buf[..read]).to_string();
+    if buf.is_empty() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&buf).to_string())
+}
+
+fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
+    let Some(text) = read_request(stream) else {
+        return;
+    };
     let mut lines = text.lines();
     let first = lines.next().unwrap_or("");
     let mut parts = first.split_whitespace();

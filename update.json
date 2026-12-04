@@ -4,6 +4,6 @@
     "size":  8479674,
     "sha256":  "d05f68951b86ab169aec4bae97bb5b07445098a649c3a07c211ff30adda73a34",
     "apkUrl":  "https://github.com/ctomall/glass-chat/releases/download/v0.9.0/GlassChat.apk",
-    "notes":  "前台服务保活；内置协议桥；玻璃界面；AI 助手；GitHub OTA。",
-    "publishedAt":  "2026-12-04T09:13:47.6011856+08:00"
+    "notes":  "foreground service; embedded bridge; glass UI; AI; GitHub OTA",
+    "publishedAt":  "2026-12-04T09:14:19.3092927+08:00"
 }

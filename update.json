@@ -1,9 +1,9 @@
 {
-    "versionCode":  59,
-    "versionName":  "0.30.2",
+    "versionCode":  61,
+    "versionName":  "0.31.1",
     "size":  8774924,
-    "sha256":  "be21780c07c15b52c6b10b2737858d74d81c28ef885ee0885c38e0c8db6d3106",
-    "apkUrl":  "https://github.com/ctomall/glass-chat/releases/download/v0.30.2/GlassChat.apk",
-    "notes":  "native group info + @ picker",
-    "publishedAt":  "2026-12-04T13:53:22.6704756+08:00"
+    "sha256":  "7f4d254b75affa0ffa70ebafb7d3dbfc4ec177e1775e9c1a5ab735c7370a1835",
+    "apkUrl":  "https://github.com/ctomall/glass-chat/releases/download/v0.31.1/GlassChat.apk",
+    "notes":  "real @ mentions",
+    "publishedAt":  "2026-12-04T14:08:27.8443273+08:00"
 }

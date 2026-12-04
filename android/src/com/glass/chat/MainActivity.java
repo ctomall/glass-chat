@@ -7,6 +7,7 @@ import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -175,13 +176,8 @@ public class MainActivity extends Activity {
         android.util.Log.i("GlassChat", "native bridge: " + WaNative.version());
 
         if (WaNative.isLoaded()) {
-            final String dataDir = getFilesDir().getAbsolutePath();
-            new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    android.util.Log.i("GlassChat", "bridge start: " + WaNative.start(dataDir, BRIDGE_PORT));
-                }
-            }).start();
+            requestNotificationPermission();
+            BridgeService.start(this);
             handler.postDelayed(new Runnable() {
                 @Override
                 public void run() {
@@ -304,6 +300,14 @@ public class MainActivity extends Activity {
 
     private void toast(String message) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { android.Manifest.permission.POST_NOTIFICATIONS }, 1001);
+        }
     }
 
     /** QR payloads are huge; keep logcat readable. */

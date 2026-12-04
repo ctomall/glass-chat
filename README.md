@@ -140,6 +140,14 @@ AI_MODEL=deepseek-chat
 改 UI 时注意：`include_str!` 是编译期嵌入，改完 `server/public/` 必须重新编 `.so`，否则 APK 里还是旧页面。
 
 
+## 保活
+
+`BridgeService` 是前台服务（`dataSync` 类型），启动后常驻通知「WhatsApp 连接保持中」。没有它，App 一进后台系统就会冻结进程、掐断 socket，消息直接断。
+
+首次启动会请求通知权限（Android 13+）；拒绝的话服务仍在跑，但通知不可见，系统也可能限制其存活。
+
+实测（模拟器）：Home 键退到后台 40 秒后，进程仍在、`/api/session` 仍可访问、服务仍是 `isForeground=true`。
+
 ## 接口
 
 所有 `/api/*` 需要 `Authorization: Bearer <token>`（`/api/health` 除外）。

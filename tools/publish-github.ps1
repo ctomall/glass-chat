@@ -1,83 +1,77 @@
-# Publish an APK + update.json to a GitHub repo so the app can self-update.
+# Publish an APK + update.json to GitHub using the `gh` CLI (no PAT plumbing).
 #
-#   $env:GITHUB_TOKEN = "ghp_..."      # repo scope, classic or fine-grained
-#   .\publish-github.ps1 -Repo yourname/glass-chat -Notes "修复 xxx"
+#   .\tools\publish-github.ps1 -Notes "修复了 xxx"
 #
-# Then bake the raw URL into the app:
-#   cd ..\android
-#   .\build.ps1 -UpdateUrl https://raw.githubusercontent.com/yourname/glass-chat/main/update.json
+# What it does:
+#   1. reads versionCode/versionName from the built APK
+#   2. creates the release tag (or uploads into an existing one, --clobber)
+#   3. rewrites update.json with the real size/sha256/release URL
+#   4. commits + pushes update.json
+#
+# Requires: gh logged in (gh auth status), a git checkout with an `origin`.
 
 param(
-    [Parameter(Mandatory = $true)][string]$Repo,
-    [string]$Token = $env:GITHUB_TOKEN,
+    [string]$Repo = 'ctomall/glass-chat',
     [string]$Apk = (Join-Path (Split-Path -Parent $PSScriptRoot) 'android\GlassChat.apk'),
     [string]$Tag = '',
     [string]$Notes = 'Glass Chat release',
-    [string]$Branch = 'main'
+    [string]$Branch = 'main',
+    [switch]$DryRun
 )
 
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'
+$root = Split-Path -Parent $PSScriptRoot
 
-if (-not $Token) { throw 'GITHUB_TOKEN is not set' }
-if (-not (Test-Path $Apk)) { throw "APK not found: $Apk" }
+function Fail($message) { Write-Host "error: $message" -ForegroundColor Red; exit 1 }
 
-$headers = @{
-    Authorization          = "Bearer $Token"
-    Accept                 = 'application/vnd.github+json'
-    'X-GitHub-Api-Version' = '2022-11-28'
-    'User-Agent'           = 'glass-chat-publisher'
+if (-not (Test-Path $Apk)) { Fail "APK not found: $Apk (build it first: cd android; .\build.ps1)" }
+
+# ---------------------------------------------------------------- tooling
+$gh = (Get-Command gh -ErrorAction SilentlyContinue)
+if (-not $gh) {
+    $candidate = 'C:\Program Files\GitHub CLI\gh.exe'
+    if (Test-Path $candidate) { $gh = Get-Item $candidate } else { Fail 'gh CLI not found' }
 }
+$ghExe = if ($gh.Source) { $gh.Source } else { $gh.FullName }
+
+& $ghExe auth status 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) { Fail 'gh is not logged in (run: gh auth login)' }
+
+$aapt2 = 'E:\dev\android-sdk\build-tools\36.0.0\aapt2.exe'
+if (-not (Test-Path $aapt2)) { Fail "aapt2 not found at $aapt2" }
 
 # ---------------------------------------------------------------- version
-$bt = 'E:\dev\android-sdk\build-tools\36.0.0\aapt2.exe'
-$badging = & $bt dump badging $Apk 2>&1 | Select-Object -First 1
-if ($badging -notmatch "versionCode='(\d+)'.*versionName='([^']*)'") {
-    throw "cannot read version from $Apk"
+$badging = & $aapt2 dump badging $Apk 2>&1 | Where-Object { $_ -like 'package:*' } | Select-Object -First 1
+if ($badging -notmatch "versionCode='(\d+)' versionName='([^']*)'") {
+    Fail "cannot read version from $Apk"
 }
 $versionCode = [int]$Matches[1]
 $versionName = $Matches[2]
 if (-not $Tag) { $Tag = "v$versionName" }
-Write-Host "publishing $versionName ($versionCode) as $Tag"
 
 $size = (Get-Item $Apk).Length
 $sha = (Get-FileHash $Apk -Algorithm SHA256).Hash.ToLower()
-
-# ---------------------------------------------------------------- release
-$release = $null
-try {
-    $release = Invoke-RestMethod -Method Post `
-        -Uri "https://api.github.com/repos/$Repo/releases" `
-        -Headers $headers `
-        -Body (@{ tag_name = $Tag; name = $Tag; body = $Notes; draft = $false; prerelease = $false } | ConvertTo-Json) `
-        -ContentType 'application/json'
-    Write-Host "created release $($release.id)"
-} catch {
-    $status = $_.Exception.Response.StatusCode.value__
-    if ($status -ne 422) { throw }
-    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/$Tag" -Headers $headers
-    Write-Host "release $Tag already exists, reusing"
-}
-
-# ---------------------------------------------------------------- asset
-$assets = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/$($release.id)/assets" -Headers $headers
-foreach ($asset in $assets) {
-    if ($asset.name -eq 'GlassChat.apk') {
-        Invoke-RestMethod -Method Delete -Uri "https://api.github.com/repos/$Repo/releases/assets/$($asset.id)" -Headers $headers | Out-Null
-        Write-Host "removed old asset $($asset.id)"
-    }
-}
-
-$uploadUrl = ($release.upload_url -replace '\{\?name,label\}', '') + '?name=GlassChat.apk'
-Invoke-RestMethod -Method Post `
-    -Uri $uploadUrl `
-    -Headers $headers `
-    -InFile $Apk `
-    -ContentType 'application/vnd.android.package-archive' | Out-Null
-Write-Host "uploaded GlassChat.apk"
-
 $apkUrl = "https://github.com/$Repo/releases/download/$Tag/GlassChat.apk"
 
-# ---------------------------------------------------------------- update.json
+Write-Host "publishing $versionName ($versionCode) -> $Repo $Tag"
+Write-Host "  apk   $([math]::Round($size / 1MB, 2)) MB"
+Write-Host "  sha   $sha"
+
+if ($DryRun) { Write-Host 'dry run: stopping before any remote change'; exit 0 }
+
+# ---------------------------------------------------------------- release
+& $ghExe release view $Tag --repo $Repo 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    & $ghExe release create $Tag $Apk --repo $Repo --title $Tag --notes $Notes
+    if ($LASTEXITCODE -ne 0) { Fail 'release create failed' }
+    Write-Host "created release $Tag"
+} else {
+    & $ghExe release upload $Tag $Apk --repo $Repo --clobber
+    if ($LASTEXITCODE -ne 0) { Fail 'release upload failed' }
+    Write-Host "uploaded asset into existing release $Tag"
+}
+
+# ---------------------------------------------------------------- manifest
 $manifest = [ordered]@{
     versionCode = $versionCode
     versionName = $versionName
@@ -87,29 +81,32 @@ $manifest = [ordered]@{
     notes       = $Notes
     publishedAt = (Get-Date).ToString('o')
 } | ConvertTo-Json
+$manifestPath = Join-Path $root 'update.json'
+[IO.File]::WriteAllText($manifestPath, $manifest, (New-Object System.Text.UTF8Encoding($false)))
 
-$contentUrl = "https://api.github.com/repos/$Repo/contents/update.json"
-$existingSha = $null
+Push-Location $root
 try {
-    $existing = Invoke-RestMethod -Uri "$contentUrl?ref=$Branch" -Headers $headers
-    $existingSha = $existing.sha
-} catch {
-    # first publish: file does not exist yet
+    & git add update.json
+    & git -c user.name=ctomall -c user.email=ctomall@users.noreply.github.com commit -q -m "chore: update manifest for $Tag" 2>&1 | Out-Null
+    $committed = ($LASTEXITCODE -eq 0)
+    if ($committed) {
+        & git push origin $Branch 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { Fail 'git push failed' }
+        Write-Host 'manifest committed and pushed'
+    } else {
+        Write-Host 'manifest unchanged, nothing to commit'
+    }
+} finally {
+    Pop-Location
 }
 
-$body = @{
-    message = "chore: update manifest for $Tag"
-    content = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($manifest))
-    branch  = $Branch
-}
-if ($existingSha) { $body.sha = $existingSha }
-
-Invoke-RestMethod -Method Put -Uri $contentUrl -Headers $headers `
-    -Body ($body | ConvertTo-Json) -ContentType 'application/json' | Out-Null
-
+# ---------------------------------------------------------------- summary
+$raw = "https://raw.githubusercontent.com/$Repo/$Branch/update.json"
 Write-Host ''
-Write-Host "update source for the app:"
-Write-Host "  https://raw.githubusercontent.com/$Repo/$Branch/update.json"
+Write-Host "release : https://github.com/$Repo/releases/tag/$Tag"
+Write-Host "manifest: $raw"
+Write-Host "apk     : $apkUrl"
 Write-Host ''
-Write-Host "bake it with:"
-Write-Host "  cd android; .\build.ps1 -UpdateUrl https://raw.githubusercontent.com/$Repo/$Branch/update.json"
+Write-Host "apps already on GitHub OTA pick this up on next launch."
+Write-Host "to bake the source into a fresh build:"
+Write-Host "  cd android; .\build.ps1 -VersionCode $($versionCode + 1) -VersionName <next> -UpdateUrl $raw"

@@ -343,7 +343,52 @@ pub fn run(dir: String, port: u16) {
                                 added += 1;
                             }
                         }
-                        log::info!("history sync: +{added} chats (total {})", guard.chats.len());
+                        let mut added_msgs = 0usize;
+                        for convo in &history.conversations {
+                            let jid = convo.id.clone();
+                            if jid.is_empty() {
+                                continue;
+                            }
+                            for hist in &convo.messages {
+                                let Some(wmi) = hist.message.as_option() else { continue };
+                                let Some(key) = wmi.key.as_option() else { continue };
+                                let Some(content) = wmi.message.as_option() else { continue };
+                                let text = content.text_content().unwrap_or_default();
+                                if text.is_empty() {
+                                    continue;
+                                }
+                                let id = key
+                                    .id
+                                    .clone()
+                                    .unwrap_or_else(|| format!("h-{jid}-{added_msgs}"));
+                                if guard.messages.iter().any(|m| m.id == id) {
+                                    continue;
+                                }
+                                let from_me = key.from_me.unwrap_or(false);
+                                guard.messages.push(crate::Msg {
+                                    id,
+                                    chat: jid.clone(),
+                                    from: key
+                                        .participant
+                                        .clone()
+                                        .unwrap_or_else(|| jid.clone()),
+                                    from_me,
+                                    text: text.to_string(),
+                                    ts: wmi.message_timestamp.unwrap_or(0) as u64,
+                                    name: None,
+                                });
+                                added_msgs += 1;
+                            }
+                        }
+                        if guard.messages.len() > 2000 {
+                            let overflow = guard.messages.len() - 2000;
+                            guard.messages.drain(0..overflow);
+                        }
+                        log::info!(
+                            "history sync: +{added} chats, +{added_msgs} messages (total {}/{})",
+                            guard.chats.len(),
+                            guard.messages.len()
+                        );
                     }
                 }
             })

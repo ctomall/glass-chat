@@ -271,10 +271,14 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<BridgeState>>) {
         "/api/messages" => {
             let chat = query_param(path, "chat").unwrap_or_default();
             let snapshot = shared.lock().unwrap();
-            let list: Vec<Value> = snapshot
+            let mut selected: Vec<&crate::Msg> = snapshot
                 .messages
                 .iter()
                 .filter(|m| chat.is_empty() || m.chat == chat)
+                .collect();
+            selected.sort_by_key(|m| m.ts);
+            let list: Vec<Value> = selected
+                .iter()
                 .map(|m| {
                     json!({
                         "id": m.id,
